@@ -144,6 +144,7 @@
 }
 .gx-action {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -574,6 +575,12 @@
 }
 [data-layout="magazine"] .gx-action .gx-ico {
   border-radius: 4px;
+  flex: 0 0 auto;
+}
+/* Row-style buttons don't fit two-per-row in the narrow preview shell —
+   stack them so nothing gets clipped. */
+.gx-embed[data-layout="magazine"] .gx-actions {
+  flex-direction: column;
 }
 [data-layout="magazine"] .gx-gallery {
   grid-template-columns: repeat(2, 1fr);
@@ -1153,6 +1160,9 @@
   }
   .ts-block-title p {
     font-size: 0.78rem;
+  }
+  [data-layout="magazine"] .gx-actions {
+    flex-direction: column;
   }
   .ts-layout-grid {
     display: grid;
