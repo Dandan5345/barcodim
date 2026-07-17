@@ -14,36 +14,33 @@ export async function createThumbnail(file: File): Promise<File | null> {
   let width: number;
   let height: number;
   let cleanup: () => void;
+
+  // Camera JPEGs often store the phone's orientation in EXIF instead of
+  // rotating the pixels. An HTMLImageElement uses the exact same decoding
+  // path as the gallery's <img>, which avoids Safari/WebKit applying that
+  // orientation differently when the thumbnail is drawn through ImageBitmap.
+  const objectUrl = URL.createObjectURL(file);
+  const image = new Image();
+  image.decoding = "async";
+  image.src = objectUrl;
   try {
-    const bitmap = await createImageBitmap(file, {
-      imageOrientation: "from-image",
-    });
-    source = bitmap;
-    width = bitmap.width;
-    height = bitmap.height;
-    cleanup = () => bitmap.close();
+    await image.decode();
+    source = image;
+    width = image.naturalWidth;
+    height = image.naturalHeight;
+    cleanup = () => URL.revokeObjectURL(objectUrl);
   } catch {
+    URL.revokeObjectURL(objectUrl);
     try {
-      const bitmap = await createImageBitmap(file);
+      const bitmap = await createImageBitmap(file, {
+        imageOrientation: "from-image",
+      });
       source = bitmap;
       width = bitmap.width;
       height = bitmap.height;
       cleanup = () => bitmap.close();
     } catch {
-      const objectUrl = URL.createObjectURL(file);
-      const image = new Image();
-      image.decoding = "async";
-      image.src = objectUrl;
-      try {
-        await image.decode();
-      } catch {
-        URL.revokeObjectURL(objectUrl);
-        return null;
-      }
-      source = image;
-      width = image.naturalWidth;
-      height = image.naturalHeight;
-      cleanup = () => URL.revokeObjectURL(objectUrl);
+      return null;
     }
   }
 
