@@ -24,6 +24,7 @@ export interface GuestPhoto {
 export interface GuestExperienceProps {
   theme: EventTheme | undefined;
   mode: "live" | "preview";
+  previewPhotos?: boolean | undefined;
   title: string;
   coupleNames?: string | undefined;
   eventDate?: string | null | undefined;
@@ -59,6 +60,7 @@ export function GuestExperience(props: GuestExperienceProps) {
   const {
     theme,
     mode,
+    previewPhotos = true,
     title,
     coupleNames,
     eventDate,
@@ -79,7 +81,8 @@ export function GuestExperience(props: GuestExperienceProps) {
   } = props;
   const preview = mode === "preview";
   const resolved = resolveTheme(theme);
-  const photos = preview ? SAMPLE_PHOTOS : (props.photos ?? []);
+  const photos =
+    preview && previewPhotos ? SAMPLE_PHOTOS : (props.photos ?? []);
 
   return (
     <div
