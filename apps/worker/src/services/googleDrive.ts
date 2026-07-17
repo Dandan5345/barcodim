@@ -6,6 +6,22 @@ interface DriveFile {
   mimeType?: string;
 }
 
+function driveError(response: Response): AppError {
+  if (response.status === 401)
+    return new AppError(
+      401,
+      "DRIVE_RECONNECT_REQUIRED",
+      "הרשאת Google Drive פגה; יש לחבר מחדש",
+    );
+  if (response.status === 403 || response.status === 507)
+    return new AppError(
+      503,
+      "DRIVE_QUOTA_OR_ACCESS",
+      "אין הרשאה לתיקייה או שמכסת Google Drive מלאה",
+    );
+  return new AppError(502, "DRIVE_REQUEST_FAILED", "פעולת Google Drive נכשלה");
+}
+
 async function driveJson<T>(
   url: string,
   accessToken: string,
@@ -20,22 +36,7 @@ async function driveJson<T>(
   )
     headers.set("Content-Type", "application/json");
   const response = await fetch(url, { ...init, headers });
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new AppError(
-        401,
-        "DRIVE_RECONNECT_REQUIRED",
-        "הרשאת Google Drive פגה; יש לחבר מחדש",
-      );
-    }
-    if (response.status === 403 || response.status === 507)
-      throw new AppError(
-        503,
-        "DRIVE_QUOTA_OR_ACCESS",
-        "אין הרשאה לתיקייה או שמכסת Google Drive מלאה",
-      );
-    throw new AppError(502, "DRIVE_REQUEST_FAILED", "פעולת Google Drive נכשלה");
-  }
+  if (!response.ok) throw driveError(response);
   return (await response.json()) as T;
 }
 
@@ -62,7 +63,7 @@ export async function createDriveFolder(
   return file.id;
 }
 
-export async function uploadDriveFile(
+async function uploadMultipartDriveFile(
   accessToken: string,
   file: File,
   storedName: string,
@@ -88,6 +89,103 @@ export async function uploadDriveFile(
   if (!result.id)
     throw new AppError(502, "DRIVE_UPLOAD_FAILED", "העלאת הקובץ נכשלה");
   return result.id;
+}
+
+function uploadedOffset(response: Response): number {
+  const match = response.headers.get("Range")?.match(/bytes=0-(\d+)/);
+  return match?.[1] ? Number(match[1]) + 1 : 0;
+}
+
+async function uploadResumableDriveFile(
+  accessToken: string,
+  file: File,
+  storedName: string,
+  parentId: string,
+): Promise<string> {
+  const initiation = await fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": file.type || "application/octet-stream",
+        "X-Upload-Content-Length": String(file.size),
+      },
+      body: JSON.stringify({ name: storedName, parents: [parentId] }),
+    },
+  );
+  if (!initiation.ok) throw driveError(initiation);
+  const sessionUrl = initiation.headers.get("Location");
+  if (!sessionUrl)
+    throw new AppError(
+      502,
+      "DRIVE_UPLOAD_SESSION_FAILED",
+      "יצירת העלאה מאובטחת נכשלה",
+    );
+
+  let offset = 0;
+  let checkStatus = false;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    let response: Response;
+    try {
+      if (checkStatus) {
+        response = await fetch(sessionUrl, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Range": `bytes */${file.size}`,
+          },
+        });
+      } else {
+        const remaining = file.slice(offset, file.size, file.type);
+        response = await fetch(sessionUrl, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": file.type || "application/octet-stream",
+            "Content-Range": `bytes ${offset}-${file.size - 1}/${file.size}`,
+          },
+          body: remaining,
+        });
+      }
+    } catch {
+      checkStatus = true;
+      continue;
+    }
+
+    if (response.ok) {
+      const result = (await response.json()) as DriveFile;
+      if (result.id) return result.id;
+      throw new AppError(502, "DRIVE_UPLOAD_FAILED", "העלאת הקובץ נכשלה");
+    }
+    if (response.status === 308) {
+      offset = uploadedOffset(response);
+      checkStatus = offset >= file.size;
+      continue;
+    }
+    if (response.status >= 500) {
+      checkStatus = true;
+      continue;
+    }
+    throw driveError(response);
+  }
+  throw new AppError(
+    502,
+    "DRIVE_UPLOAD_INTERRUPTED",
+    "העלאת הקובץ נקטעה; המערכת תנסה שוב",
+  );
+}
+
+export function uploadDriveFile(
+  accessToken: string,
+  file: File,
+  storedName: string,
+  parentId: string,
+): Promise<string> {
+  return file.size > 5 * 1024 * 1024
+    ? uploadResumableDriveFile(accessToken, file, storedName, parentId)
+    : uploadMultipartDriveFile(accessToken, file, storedName, parentId);
 }
 
 export async function deleteDriveFile(

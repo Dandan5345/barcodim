@@ -2,11 +2,12 @@
 
 ## MVP נוכחי
 
-- upload אינו resumable/chunked; כל קובץ הוא בקשת multipart אחת דרך Worker.
+- המקור עובר מהדפדפן דרך ה־Worker; אחרי שהבקשה הגיעה ל־Worker, קבצים מעל 5MB משתמשים ב־Google Drive resumable session עם חידוש לאחר הפרעה.
 - gallery polling כל 8 שניות, לא SSE/WebSocket.
 - pagination API מחזיר כרגע עד 100 תמונות ציבוריות ועד 200 תמונות במנהל.
-- HEIC נשמר במקור, אך thumbnail מוצג רק אם הדפדפן הצליח לפענח אותו; אין המרת HEIC בשרת.
-- preview גדול משתמש במקור כאשר אין גרסת preview נפרדת.
+- HEIC נשמר במקור. יצירת thumbnail כוללת fallback למנוע התמונה של הדפדפן, אך אין עדיין decoder שרתי למכשיר שלא יודע לפענח HEIC כלל.
+- preview גדול משתמש במקור באיכות מלאה בפורמטים נתמכים, וב־thumbnail תואם עבור HEIC/HEIF.
+- Service Worker ו־IndexedDB ממשיכים ומחדשים העלאות ככל שהדפדפן מאפשר. force-close של הדפדפן או של מערכת ההפעלה עשוי להשהות את התור עד לפתיחה הבאה.
 - rate limit על KV הוא basic ובעל consistency eventual; הוא אינו תחליף ל־Cloudflare Rate Limiting/DO תחת עומס עוין.
 - DELETE event מעביר לארכיון וסוגר גישה; הוא אינו מוחק רקורסיבית את תיקיית Drive ואת כל מסמכי התמונות.
 - אין מנגנון reconciliation מתוזמן לקבצים יתומים; יש rollback best-effort בזמן הבקשה.
@@ -15,9 +16,9 @@
 
 ## השיפורים הבאים
 
-1. resumable upload מתווך ב־Worker עם upload sessions ו־chunk retry.
-2. Queue/Workflow ל־reconciliation ולניקוי orphaned files.
-3. preview נוסף 1600–2000px ו־HEIC conversion אמין.
+1. Queue/Workflow שרתי ל־reconciliation ולניקוי orphaned files.
+2. המרת HEIC שרתית עבור דפדפנים שאינם מפענחים את הפורמט.
+3. אחסון staging זמני ב־R2 להמשך העלאה גם לאחר force-close מלא במכשירים ללא Background Sync.
 4. pagination עם cursors ו־SSE מאומת לעדכונים חיים.
 5. Turnstile מלא עם widget, feature flag ומדדי abuse.
 6. מחיקת אירוע רקורסיבית עם soft-delete, grace period ו־audit log.

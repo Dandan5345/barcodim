@@ -18,6 +18,12 @@ import { config } from "../config";
 import { api, ApiClientError } from "../services/api";
 import type { EventView, PhotoView } from "../types";
 import { createThumbnail, uploadPublicPhoto } from "../utils/images";
+import {
+  durableUploadsAvailable,
+  observeUploadQueue,
+  queuedUploads,
+  queueDurableUpload,
+} from "../utils/uploadQueue";
 
 interface UploadItem {
   id: string;
@@ -25,6 +31,15 @@ interface UploadItem {
   progress: number;
   state: "waiting" | "uploading" | "done" | "error";
   error?: string;
+}
+
+function uploadWithoutError(
+  upload: UploadItem,
+  state: UploadItem["state"],
+  progress: number,
+): UploadItem {
+  const { error: _error, ...rest } = upload;
+  return { ...rest, state, progress };
 }
 
 export function PublicEventPage() {
@@ -39,6 +54,7 @@ export function PublicEventPage() {
   const [guestName, setGuestName] = useState("");
   const [caption, setCaption] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
+  const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const uploadRegion = useRef<HTMLDivElement>(null);
@@ -86,6 +102,54 @@ export function PublicEventPage() {
     return () => window.clearInterval(interval);
   }, [event?.galleryEnabled, loadPhotos]);
 
+  useEffect(() => {
+    const stop = observeUploadQueue((status) => {
+      if (status.slug !== slug) return;
+      setUploads((current) =>
+        current.map((upload) => {
+          if (upload.id !== status.id) return upload;
+          if (status.state === "done")
+            return uploadWithoutError(upload, "done", 100);
+          if (status.state === "error")
+            return {
+              ...upload,
+              state: "error",
+              error: status.error ?? "ההעלאה תתחדש אוטומטית",
+            };
+          return uploadWithoutError(
+            upload,
+            "uploading",
+            Math.max(upload.progress, 10),
+          );
+        }),
+      );
+      if (status.state === "done") void loadPhotos();
+    });
+
+    void queuedUploads().then((queued) => {
+      const relevant = queued.filter(
+        (upload) => upload.slug === slug && upload.token === token,
+      );
+      if (!relevant.length) return;
+      setUploads((current) => {
+        const existing = new Set(current.map((upload) => upload.id));
+        return [
+          ...current,
+          ...relevant
+            .filter((upload) => !existing.has(upload.id))
+            .map<UploadItem>((upload) => ({
+              id: upload.id,
+              file: upload.file,
+              progress: upload.state === "failed" ? 0 : 10,
+              state: upload.state === "failed" ? "error" : "uploading",
+              ...(upload.error ? { error: upload.error } : {}),
+            })),
+        ];
+      });
+    });
+    return stop;
+  }, [loadPhotos, slug, token]);
+
   const choose = (files: FileList | null) => {
     if (!files || !event) return;
     const selectedFiles = Array.from(files).slice(0, event.maxFilesPerUpload);
@@ -109,80 +173,115 @@ export function PublicEventPage() {
 
   const performUploads = async () => {
     if (!event) return;
-    for (const item of uploads.filter(
+    const pending = uploads.filter(
       (upload) => upload.state === "waiting" || upload.state === "error",
-    )) {
-      if (item.file.size > event.maxFileSizeMb * 1024 * 1024) {
-        setUploads((current) =>
-          current.map((upload) =>
-            upload.id === item.id
-              ? {
-                  ...upload,
-                  state: "error",
-                  error: `מעל ${event.maxFileSizeMb}MB`,
-                }
-              : upload,
-          ),
-        );
-        continue;
-      }
-      setUploads((current) =>
-        current.map((upload) =>
-          upload.id === item.id
-            ? { ...upload, state: "uploading", progress: 1 }
-            : upload,
-        ),
-      );
-      try {
-        const thumbnail = await createThumbnail(item.file);
-        const form = new FormData();
-        form.set("original", item.file);
-        if (thumbnail) form.set("thumbnail", thumbnail);
-        if (event.allowGuestNames) form.set("guestName", guestName);
-        if (event.allowGuestCaptions) form.set("caption", caption);
-        form.set(
-          "fingerprint",
-          `${item.file.name}:${item.file.size}:${item.file.lastModified}`,
-        );
-        await uploadPublicPhoto(
-          config.workerUrl,
-          slug,
-          token,
-          form,
-          (progress) =>
-            setUploads((current) =>
-              current.map((upload) =>
-                upload.id === item.id ? { ...upload, progress } : upload,
-              ),
+    );
+    await Promise.all(
+      pending.map(async (item) => {
+        if (item.file.size > event.maxFileSizeMb * 1024 * 1024) {
+          setUploads((current) =>
+            current.map((upload) =>
+              upload.id === item.id
+                ? {
+                    ...upload,
+                    state: "error",
+                    error: `מעל ${event.maxFileSizeMb}MB`,
+                  }
+                : upload,
             ),
-        );
+          );
+          return;
+        }
         setUploads((current) =>
           current.map((upload) =>
             upload.id === item.id
-              ? { ...upload, state: "done", progress: 100 }
+              ? { ...upload, state: "uploading", progress: 1 }
               : upload,
           ),
         );
-      } catch (reason) {
-        setUploads((current) =>
-          current.map((upload) =>
-            upload.id === item.id
-              ? {
-                  ...upload,
-                  state: "error",
-                  error:
-                    reason instanceof Error ? reason.message : "ההעלאה נכשלה",
-                }
-              : upload,
-          ),
-        );
-      }
-    }
+        try {
+          const thumbnail = await createThumbnail(item.file);
+          const fingerprint = `${item.file.name}:${item.file.size}:${item.file.lastModified}`;
+          if (durableUploadsAvailable()) {
+            try {
+              await queueDurableUpload({
+                id: item.id,
+                workerUrl: config.workerUrl,
+                slug,
+                token,
+                file: item.file,
+                thumbnail,
+                guestName: event.allowGuestNames ? guestName : "",
+                caption: event.allowGuestCaptions ? caption : "",
+                fingerprint,
+              });
+              setUploads((current) =>
+                current.map((upload) =>
+                  upload.id === item.id
+                    ? { ...upload, state: "uploading", progress: 10 }
+                    : upload,
+                ),
+              );
+              return;
+            } catch {
+              // Continue with foreground upload when durable upload is unavailable.
+            }
+          }
+          const form = new FormData();
+          form.set("original", item.file);
+          if (thumbnail) form.set("thumbnail", thumbnail);
+          if (event.allowGuestNames) form.set("guestName", guestName);
+          if (event.allowGuestCaptions) form.set("caption", caption);
+          form.set("fingerprint", fingerprint);
+          form.set("uploadId", item.id);
+          await uploadPublicPhoto(
+            config.workerUrl,
+            slug,
+            token,
+            form,
+            (progress) =>
+              setUploads((current) =>
+                current.map((upload) =>
+                  upload.id === item.id ? { ...upload, progress } : upload,
+                ),
+              ),
+          );
+          setUploads((current) =>
+            current.map((upload) =>
+              upload.id === item.id
+                ? { ...upload, state: "done", progress: 100 }
+                : upload,
+            ),
+          );
+        } catch (reason) {
+          setUploads((current) =>
+            current.map((upload) =>
+              upload.id === item.id
+                ? {
+                    ...upload,
+                    state: "error",
+                    error:
+                      reason instanceof Error ? reason.message : "ההעלאה נכשלה",
+                  }
+                : upload,
+            ),
+          );
+        }
+      }),
+    );
     await loadPhotos();
   };
 
   const photoUrl = (photo: PhotoView, variant: "thumbnail" | "preview") =>
     `${config.workerUrl}/api/public/events/${encodeURIComponent(slug)}/photos/${photo.id}/${variant}?token=${encodeURIComponent(token)}`;
+  const imageFailed = (photoId: string, variant: string) =>
+    failedImages.has(`${photoId}:${variant}`);
+  const markImageFailed = (photoId: string, variant: string) =>
+    setFailedImages((current) => {
+      const next = new Set(current);
+      next.add(`${photoId}:${variant}`);
+      return next;
+    });
   const share = async () => {
     if (navigator.share)
       await navigator.share({
@@ -347,6 +446,12 @@ export function PublicEventPage() {
                     </div>
                   </div>
                 ))}
+                {uploads.some((upload) => upload.state === "uploading") && (
+                  <p className="upload-background-note">
+                    אפשר להמשיך לגלוש או לצאת מהעמוד. ההעלאה נשמרת ותתחדש
+                    אוטומטית אם החיבור ייקטע.
+                  </p>
+                )}
                 {!allDone && (
                   <div className="guest-fields">
                     {event.allowGuestNames && (
@@ -409,12 +514,14 @@ export function PublicEventPage() {
             </div>
           ) : (
             <div className="masonry">
-              {photos.map((photo, index) =>
-                photo.hasThumbnail ? (
+              {photos.map((photo, index) => {
+                const variant = photo.hasThumbnail ? "thumbnail" : "preview";
+                return !imageFailed(photo.id, variant) ? (
                   <button key={photo.id} onClick={() => setSelected(index)}>
                     <img
-                      src={photoUrl(photo, "thumbnail")}
+                      src={photoUrl(photo, variant)}
                       loading="lazy"
+                      onError={() => markImageFailed(photo.id, variant)}
                       alt={
                         photo.caption ??
                         `תמונה מהאירוע מאת ${photo.guestName ?? "אורח"}`
@@ -429,8 +536,8 @@ export function PublicEventPage() {
                     <ImageIcon />
                     <span>התמונה המקורית נשמרה</span>
                   </div>
-                ),
-              )}
+                );
+              })}
             </div>
           )}
         </section>
@@ -476,10 +583,26 @@ export function PublicEventPage() {
           >
             <ChevronRight />
           </button>
-          <img
-            src={photoUrl(photos[selected], "preview")}
-            alt={photos[selected].caption ?? "תמונה מהאירוע"}
-          />
+          {!imageFailed(photos[selected].id, "preview") ? (
+            <img
+              src={photoUrl(photos[selected], "preview")}
+              data-photo-id={photos[selected].id}
+              onError={(event) =>
+                markImageFailed(
+                  event.currentTarget.dataset.photoId ?? "",
+                  "preview",
+                )
+              }
+              alt={photos[selected].caption ?? "תמונה מהאירוע"}
+            />
+          ) : (
+            <div className="heic-placeholder lightbox-placeholder">
+              <ImageIcon />
+              <span>
+                המקור נשמר ב־Google Drive, אך הדפדפן לא תומך בתצוגה שלו
+              </span>
+            </div>
+          )}
           <button
             className="lightbox-nav next"
             onClick={() => moveModal(1)}

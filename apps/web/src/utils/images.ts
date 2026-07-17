@@ -1,31 +1,78 @@
 export async function createThumbnail(file: File): Promise<File | null> {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
+  if (
+    ![
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/heic",
+      "image/heif",
+    ].includes(file.type)
+  )
     return null;
-  let bitmap: ImageBitmap;
+
+  let source: CanvasImageSource;
+  let width: number;
+  let height: number;
+  let cleanup: () => void;
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const bitmap = await createImageBitmap(file, {
+      imageOrientation: "from-image",
+    });
+    source = bitmap;
+    width = bitmap.width;
+    height = bitmap.height;
+    cleanup = () => bitmap.close();
   } catch {
+    try {
+      const bitmap = await createImageBitmap(file);
+      source = bitmap;
+      width = bitmap.width;
+      height = bitmap.height;
+      cleanup = () => bitmap.close();
+    } catch {
+      const objectUrl = URL.createObjectURL(file);
+      const image = new Image();
+      image.decoding = "async";
+      image.src = objectUrl;
+      try {
+        await image.decode();
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        return null;
+      }
+      source = image;
+      width = image.naturalWidth;
+      height = image.naturalHeight;
+      cleanup = () => URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  const maxDimension = 2_048;
+  const ratio = Math.min(1, maxDimension / Math.max(width, height));
+  const targetWidth = Math.max(1, Math.round(width * ratio));
+  const targetHeight = Math.max(1, Math.round(height * ratio));
+  const canvas = document.createElement("canvas");
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    cleanup();
     return null;
   }
-  const maxDimension = 1_000;
-  const ratio = Math.min(
-    1,
-    maxDimension / Math.max(bitmap.width, bitmap.height),
-  );
-  const width = Math.max(1, Math.round(bitmap.width * ratio));
-  const height = Math.max(1, Math.round(bitmap.height * ratio));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/webp", 0.8),
-  );
-  return blob
-    ? new File([blob], "thumbnail.webp", { type: "image/webp" })
+  context.drawImage(source, 0, 0, targetWidth, targetHeight);
+  cleanup();
+
+  const encode = (type: "image/webp" | "image/jpeg", quality: number) =>
+    new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, type, quality),
+    );
+  const webp = await encode("image/webp", 0.88);
+  if (webp?.type === "image/webp")
+    return new File([webp], "thumbnail.webp", { type: "image/webp" });
+
+  const jpeg = await encode("image/jpeg", 0.9);
+  return jpeg
+    ? new File([jpeg], "thumbnail.jpg", { type: "image/jpeg" })
     : null;
 }
 

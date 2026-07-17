@@ -62,6 +62,16 @@ export function safeOriginalName(name: string): string {
   return cleanText(name.replace(/[\\/]/g, "_"), 160) || "image";
 }
 
+export function driveStoredName(
+  uploadId: string,
+  originalName: string,
+  mime: string,
+): string {
+  const safe = safeOriginalName(originalName);
+  const base = cleanText(safe.replace(/\.[^.]+$/, ""), 100) || "image";
+  return `${base}-${uploadId.slice(0, 8)}.${extensionForMime(mime)}`;
+}
+
 export function extensionForMime(mime: string): string {
   return (
     {

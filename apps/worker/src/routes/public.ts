@@ -9,7 +9,7 @@ import {
 import { enforceRateLimit } from "../services/rateLimit";
 import { AppError, cleanText } from "../utils/http";
 import {
-  extensionForMime,
+  driveStoredName,
   safeOriginalName,
   validateImage,
 } from "../utils/files";
@@ -72,14 +72,42 @@ publicRoutes.post("/events/:slug/uploads", async (c) => {
   const event = await publicEvent(c, c.req.param("slug"), c.req.query("token"));
   if (event.status !== "active" || !event.uploadEnabled)
     throw new AppError(403, "UPLOADS_CLOSED", "העלאת התמונות סגורה כרגע");
-  if (event.photoCount >= 2_000)
-    throw new AppError(409, "EVENT_PHOTO_LIMIT", "האירוע הגיע למכסת התמונות");
   const form = await c.req.formData();
   const original = form.get("original");
   const thumbnail = form.get("thumbnail");
   if (!(original instanceof File))
     throw new AppError(422, "MISSING_IMAGE", "לא צורפה תמונה");
   const mime = await validateImage(original, event.maxFileSizeMb * 1024 * 1024);
+  const fingerprint = cleanText(formText(form, "fingerprint"), 128) || null;
+  const requestedUploadId = formText(form, "uploadId");
+  if (
+    requestedUploadId &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      requestedUploadId,
+    )
+  )
+    throw new AppError(422, "INVALID_UPLOAD_ID", "מזהה ההעלאה אינו תקין");
+  const photoId = requestedUploadId || crypto.randomUUID();
+  const existingPhoto = await c
+    .get("firestore")
+    .get<PhotoRecord>(`events/${event.id}/photos/${photoId}`);
+  if (existingPhoto) {
+    if (existingPhoto.uploadFingerprint === fingerprint)
+      return c.json({
+        photo: {
+          id: existingPhoto.id,
+          status: existingPhoto.status,
+          uploadedAt: existingPhoto.uploadedAt,
+        },
+      });
+    throw new AppError(
+      409,
+      "UPLOAD_ID_CONFLICT",
+      "מזהה ההעלאה כבר נמצא בשימוש",
+    );
+  }
+  if (event.photoCount >= 2_000)
+    throw new AppError(409, "EVENT_PHOTO_LIMIT", "האירוע הגיע למכסת התמונות");
   let thumbnailFile: File | null = null;
   if (thumbnail instanceof File && thumbnail.size > 0) {
     const thumbnailMime = await validateImage(thumbnail, 3 * 1024 * 1024);
@@ -104,26 +132,40 @@ publicRoutes.post("/events/:slug/uploads", async (c) => {
       throw new AppError(403, "BOT_CHECK_FAILED", "אימות האבטחה נכשל");
   }
   const { accessToken } = await driveAccess(c, event.ownerId);
-  const photoId = crypto.randomUUID();
-  const storedName = `${photoId}.${extensionForMime(mime)}`;
+  const storedName = driveStoredName(photoId, original.name, mime);
   let driveFileId: string | undefined;
   let thumbnailDriveFileId: string | undefined;
   try {
-    driveFileId = await uploadDriveFile(
-      accessToken,
-      original,
-      storedName,
-      event.originalsFolderId,
-    );
+    const uploads: Promise<void>[] = [
+      uploadDriveFile(
+        accessToken,
+        original,
+        storedName,
+        event.originalsFolderId,
+      ).then((id) => {
+        driveFileId = id;
+      }),
+    ];
     if (thumbnailFile) {
       const extension = thumbnailFile.type === "image/webp" ? "webp" : "jpg";
-      thumbnailDriveFileId = await uploadDriveFile(
-        accessToken,
-        thumbnailFile,
-        `${photoId}-thumb.${extension}`,
-        event.thumbnailsFolderId,
+      uploads.push(
+        uploadDriveFile(
+          accessToken,
+          thumbnailFile,
+          `${photoId}-thumb.${extension}`,
+          event.thumbnailsFolderId,
+        ).then((id) => {
+          thumbnailDriveFileId = id;
+        }),
       );
     }
+    const uploadResults = await Promise.allSettled(uploads);
+    const failedUpload = uploadResults.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (failedUpload) throw failedUpload.reason;
+    if (!driveFileId)
+      throw new AppError(502, "DRIVE_UPLOAD_FAILED", "העלאת הקובץ נכשלה");
     const approved = !event.moderationEnabled;
     const now = new Date().toISOString();
     const photo: PhotoRecord = {
@@ -147,7 +189,7 @@ publicRoutes.post("/events/:slug/uploads", async (c) => {
         : null,
       status: approved ? "approved" : "pending",
       visible: approved,
-      uploadFingerprint: cleanText(formText(form, "fingerprint"), 128) || null,
+      uploadFingerprint: fingerprint,
     };
     await c
       .get("firestore")
@@ -196,16 +238,30 @@ publicRoutes.get("/events/:slug/photos/:photoId/:variant", async (c) => {
     throw new AppError(404, "VARIANT_NOT_FOUND", "גרסת התמונה אינה קיימת");
   if (variant === "original" && !event.allowDownloads)
     throw new AppError(403, "DOWNLOADS_DISABLED", "הורדת המקור אינה זמינה");
-  const fileId =
-    variant === "thumbnail" && photo.thumbnailDriveFileId
-      ? photo.thumbnailDriveFileId
-      : photo.driveFileId;
+  const needsCompatiblePreview =
+    variant === "preview" &&
+    ["image/heic", "image/heif"].includes(photo.mimeType);
+  let servesThumbnail = Boolean(
+    photo.thumbnailDriveFileId &&
+    (variant === "thumbnail" || needsCompatiblePreview),
+  );
+  let fileId = servesThumbnail
+    ? (photo.thumbnailDriveFileId ?? photo.driveFileId)
+    : photo.driveFileId;
   const { accessToken } = await driveAccess(c, event.ownerId);
-  const driveResponse = await fetchDriveFile(accessToken, fileId);
+  let driveResponse: Response;
+  try {
+    driveResponse = await fetchDriveFile(accessToken, fileId);
+  } catch (error) {
+    if (!servesThumbnail) throw error;
+    servesThumbnail = false;
+    fileId = photo.driveFileId;
+    driveResponse = await fetchDriveFile(accessToken, fileId);
+  }
   const headers = new Headers();
   headers.set(
     "Content-Type",
-    variant === "thumbnail" && photo.thumbnailDriveFileId
+    servesThumbnail
       ? (driveResponse.headers.get("Content-Type") ?? "image/jpeg")
       : photo.mimeType,
   );

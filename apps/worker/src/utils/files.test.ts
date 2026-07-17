@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeOriginalName, validateImage } from "./files";
+import { driveStoredName, safeOriginalName, validateImage } from "./files";
 
 describe("file validation", () => {
   it("recognizes JPEG magic bytes", async () => {
@@ -22,4 +22,13 @@ describe("file validation", () => {
 
   it("sanitizes path-like names", () =>
     expect(safeOriginalName("../../secret.jpg")).not.toContain("/"));
+
+  it("creates a readable unique Drive name with the validated extension", () =>
+    expect(
+      driveStoredName(
+        "12345678-1234-4234-9234-123456789abc",
+        "חתונה.PNG",
+        "image/png",
+      ),
+    ).toBe("חתונה-12345678.png"));
 });

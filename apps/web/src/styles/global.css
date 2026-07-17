@@ -1586,6 +1586,17 @@ button:disabled {
   background: var(--event-color);
   transition: width 0.2s;
 }
+.upload-background-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.lightbox-placeholder {
+  min-height: min(60vh, 520px);
+  width: min(88vw, 720px);
+  color: white;
+}
 .guest-fields {
   display: grid;
   gap: 9px;

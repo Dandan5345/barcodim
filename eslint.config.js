@@ -35,6 +35,19 @@ export default tseslint.config(
     extends: [tseslint.configs.disableTypeChecked],
   },
   {
+    files: ["apps/web/public/**/*.js"],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      parserOptions: { projectService: false },
+      globals: {
+        self: "readonly",
+        indexedDB: "readonly",
+        FormData: "readonly",
+        fetch: "readonly",
+      },
+    },
+  },
+  {
     files: ["**/*.config.{js,ts}", "eslint.config.js"],
     rules: { "@typescript-eslint/no-unsafe-assignment": "off" },
   },
