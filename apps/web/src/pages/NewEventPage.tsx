@@ -2,12 +2,13 @@ import {
   ArrowLeft,
   Calendar,
   Check,
+  ChevronDown,
   Cloud,
   Eye,
   Heart,
   ImagePlus,
+  Palette,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -152,41 +153,50 @@ export function NewEventPage() {
     }
   };
 
+  const driveReady = Boolean(drive?.connected);
+  const canSubmit = driveReady && form.legalConsent && !saving;
+
   return (
     <main className="shell page-pad create-page create-page-v2">
-      <div className="breadcrumb">
-        <Link to="/dashboard">האירועים שלי</Link>
-        <ArrowLeft /> אירוע חדש
-      </div>
-      <div className="page-title-row create-title-v2">
-        <div>
-          <span className="eyebrow">
-            <Sparkles /> הגלריה שלכם
-          </span>
-          <h1>יוצרים מקום יפה לכל הרגעים</h1>
-          <p>מגדירים אירוע, בוחרים עיצוב ומקבלים QR מוכן לשיתוף.</p>
-        </div>
-      </div>
+      <header className="create-header">
+        <Link className="create-back" to="/dashboard">
+          <ArrowLeft /> האירועים שלי
+        </Link>
+        <h1>אירוע חדש</h1>
+        <p>ממלאים פרטים, בוחרים עיצוב — ומקבלים קישור ו־QR לשיתוף.</p>
+        <ol className="create-progress" aria-label="שלבי יצירת אירוע">
+          <li className={driveReady ? "done" : "active"}>
+            <span>1</span> חיבור
+          </li>
+          <li className={driveReady && form.title.trim() ? "done" : driveReady ? "active" : ""}>
+            <span>2</span> פרטים
+          </li>
+          <li className={driveReady && form.title.trim() ? "active" : ""}>
+            <span>3</span> עיצוב
+          </li>
+        </ol>
+      </header>
 
       <form className="create-layout" onSubmit={(event) => void submit(event)}>
         <div className="form-stack">
           <section
-            className={`drive-connect-card ${drive?.connected ? "connected" : ""}`}
+            className={`create-step drive-connect-card ${driveReady ? "connected" : ""}`}
           >
-            <span className="drive-connect-icon">
-              {drive?.connected ? <Check /> : <Cloud />}
-            </span>
-            <div>
-              <h2>
-                {drive?.connected ? "Google Drive מחובר" : "חיבור Google Drive"}
-              </h2>
-              <p>
-                {drive?.connected
-                  ? `התמונות יישמרו ישירות ב־${drive.googleAccountEmail ?? "Drive שלכם"}`
-                  : "כדי ליצור אירוע, חברו את החשבון שבו תרצו לשמור את כל התמונות המקוריות."}
-              </p>
+            <div className="create-step-head">
+              <span className="create-step-num">1</span>
+              <div>
+                <h2>{driveReady ? "Google Drive מחובר" : "חיבור Google Drive"}</h2>
+                <p>
+                  {driveReady
+                    ? `התמונות יישמרו ב־${drive?.googleAccountEmail ?? "Drive שלכם"}`
+                    : "שלב חובה — בלי זה לא ניתן ליצור אירוע."}
+                </p>
+              </div>
             </div>
-            {drive && !drive.connected && (
+            <span className="drive-connect-icon" aria-hidden>
+              {driveReady ? <Check /> : <Cloud />}
+            </span>
+            {!driveReady && drive && (
               <button
                 className="button drive-button"
                 type="button"
@@ -198,13 +208,14 @@ export function NewEventPage() {
             )}
           </section>
 
-          <section className="form-card glass-form-card">
-            <div className="form-card-title">
-              <Heart />
+          <section className="form-card glass-form-card create-step">
+            <div className="create-step-head">
+              <span className="create-step-num">2</span>
               <div>
                 <h2>פרטי האירוע</h2>
-                <p>מה האורחים יראו כשהם יסרקו את ה־QR</p>
+                <p>מה האורחים יראו אחרי סריקת ה־QR</p>
               </div>
+              <Heart className="create-step-icon" />
             </div>
             <label>
               שם האירוע
@@ -215,6 +226,7 @@ export function NewEventPage() {
                 value={form.title}
                 onChange={(e) => update("title", e.target.value)}
                 placeholder="למשל: החתונה של מאיה ועידו"
+                autoComplete="off"
               />
             </label>
             <div className="field-row">
@@ -225,6 +237,7 @@ export function NewEventPage() {
                   value={form.coupleNames}
                   onChange={(e) => update("coupleNames", e.target.value)}
                   placeholder="מאיה ועידו"
+                  autoComplete="off"
                 />
               </label>
               <label>
@@ -252,16 +265,6 @@ export function NewEventPage() {
                 />
               </span>
             </label>
-          </section>
-
-          <section className="form-card glass-form-card">
-            <div className="form-card-title">
-              <ImagePlus />
-              <div>
-                <h2>תמונת רקע</h2>
-                <p>תמונה של הזוג, המשפחה או המקום תיצור כניסה אישית לאירוע</p>
-              </div>
-            </div>
             <label
               className={`background-picker ${previewUrl ? "has-image" : ""}`}
             >
@@ -270,8 +273,8 @@ export function NewEventPage() {
               ) : (
                 <span>
                   <ImagePlus />
-                  <strong>בחירת תמונת רקע</strong>
-                  <small>JPG, PNG או WebP • התמונה תותאם למסך</small>
+                  <strong>תמונת רקע (אופציונלי)</strong>
+                  <small>תמונה של הזוג או המקום</small>
                 </span>
               )}
               <input
@@ -286,24 +289,31 @@ export function NewEventPage() {
             </label>
           </section>
 
-          <section className="form-card glass-form-card">
+          <section className="form-card glass-form-card create-step">
+            <div className="create-step-head">
+              <span className="create-step-num">3</span>
+              <div>
+                <h2>עיצוב העמוד</h2>
+                <p>בחרו מבנה וצבעים — אפשר לשנות גם אחר כך</p>
+              </div>
+              <Palette className="create-step-icon" />
+            </div>
             <ThemeStudio value={form.theme} onChange={updateTheme} />
           </section>
 
-          <section className="form-card glass-form-card">
-            <div className="form-card-title">
-              <ShieldCheck />
+          <section className="form-card glass-form-card create-step">
+            <div className="create-step-head">
+              <span className="create-step-num">4</span>
               <div>
                 <h2>הגדרות העלאה</h2>
-                <p>שליטה על חוויית ההעלאה של האורחים</p>
+                <p>איך האורחים יעלו תמונות</p>
               </div>
+              <ShieldCheck className="create-step-icon" />
             </div>
             <label className="setting-toggle">
               <span>
-                <strong>לשאול לפני העלאת תמונה</strong>
-                <small>
-                  האורח יראה תצוגה מקדימה של התמונות שבחר ויאשר לפני השליחה
-                </small>
+                <strong>לשאול לפני העלאה</strong>
+                <small>האורח מאשר תצוגה מקדימה לפני השליחה</small>
               </span>
               <input
                 type="checkbox"
@@ -316,8 +326,8 @@ export function NewEventPage() {
             </label>
             <label className="setting-toggle">
               <span>
-                <strong>אפשר בחירת כמה תמונות בבת אחת</strong>
-                <small>האורח יוכל להעלות מספר תמונות מהגלריה בבחירה אחת</small>
+                <strong>כמה תמונות בבת אחת</strong>
+                <small>בחירה מרובה מהגלריה של הטלפון</small>
               </span>
               <input
                 type="checkbox"
@@ -328,15 +338,15 @@ export function NewEventPage() {
               />
               <i />
             </label>
+            <div className="auto-publish-note">
+              <Check />
+              <span>
+                <strong>התמונות מופיעות מיד בגלריה.</strong> אין שלב אישור
+                ידני אחרי ההעלאה.
+              </span>
+            </div>
           </section>
 
-          <div className="auto-publish-note">
-            <Check />
-            <span>
-              <strong>התמונות יופיעו מיד.</strong> אין שלב אישור—כל אורח בוחר
-              תמונה והיא עולה ישר לגלריה.
-            </span>
-          </div>
           <label className="consent">
             <input
               type="checkbox"
@@ -348,44 +358,58 @@ export function NewEventPage() {
               אני מאשר/ת שהשימוש במערכת באירוע נעשה בהתאם לדין ולהסכמות הנדרשות.
             </span>
           </label>
+
           {error && (
             <div className="notice error" role="alert">
               {error}
             </div>
           )}
-          <div className="form-actions">
-            <Link className="button ghost" to="/dashboard">
+
+          {!driveReady && (
+            <div className="notice warning" role="status">
+              חברו Google Drive בשלב 1 כדי להמשיך.
+            </div>
+          )}
+
+          <div className="form-actions create-actions">
+            <Link className="button ghost create-cancel" to="/dashboard">
               ביטול
             </Link>
             <button
               className="button primary large"
               type="submit"
-              disabled={saving || !form.legalConsent || !drive?.connected}
+              disabled={!canSubmit}
             >
-              {saving ? "יוצרים את האירוע…" : "יצירת האירוע"} <ArrowLeft />
+              {saving ? "יוצרים…" : "יצירת האירוע"} <ArrowLeft />
             </button>
           </div>
         </div>
 
-        <aside className="preview-sticky">
-          <div className="preview-label">
-            <Eye /> תצוגה מקדימה לאורחים
-          </div>
-          <div className="gx-preview-shell">
-            <GuestExperience
-              mode="preview"
-              theme={form.theme}
-              title={form.title}
-              coupleNames={form.coupleNames}
-              eventDate={form.eventDate || null}
-              backgroundUrl={previewUrl || undefined}
-              uploadsOpen
-              galleryEnabled
-            />
-          </div>
-          <p>
-            <Check /> כך ייראה המסך בדיוק אחרי סריקת ה־QR
-          </p>
+        <aside className="preview-sticky create-preview">
+          <details className="create-preview-fold">
+            <summary>
+              <Eye />
+              <span>תצוגה מקדימה לאורחים</span>
+              <ChevronDown className="create-preview-chevron" />
+            </summary>
+            <div className="create-preview-body">
+              <div className="gx-preview-shell">
+                <GuestExperience
+                  mode="preview"
+                  theme={form.theme}
+                  title={form.title}
+                  coupleNames={form.coupleNames}
+                  eventDate={form.eventDate || null}
+                  backgroundUrl={previewUrl || undefined}
+                  uploadsOpen
+                  galleryEnabled
+                />
+              </div>
+              <p>
+                <Check /> כך ייראה המסך אחרי סריקת ה־QR
+              </p>
+            </div>
+          </details>
         </aside>
       </form>
     </main>

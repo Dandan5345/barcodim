@@ -57,13 +57,13 @@ export function ThemeStudio({ value, onChange }: ThemeStudioProps) {
         <div className="ts-block-title">
           <Palette />
           <div>
-            <h3>עיצוב האירוע</h3>
-            <p>בחרו מבנה עמוד — גדלים, מיקום כפתורים וסגנון גלריה</p>
+            <h3>מבנה העמוד</h3>
+            <p>גללו ובחרו סגנון אחד</p>
           </div>
         </div>
         <div className="ts-layout-grid">
           {LAYOUTS.map((layout) => {
-            const resolved = resolveTheme({
+            const preview = resolveTheme({
               layout: layout.id,
               palette: value.palette,
               primaryColor: value.primaryColor,
@@ -78,9 +78,9 @@ export function ThemeStudio({ value, onChange }: ThemeStudioProps) {
                 aria-pressed={value.layout === layout.id}
               >
                 <span
-                  className={themeClassName(resolved, "ts-layout-mini")}
+                  className={themeClassName(preview, "ts-layout-mini")}
                   data-layout={layout.id}
-                  style={themeVars(resolved)}
+                  style={themeVars(preview)}
                 >
                   <i className="ts-mini-bar" />
                   <i className="ts-mini-btn" />
@@ -104,8 +104,8 @@ export function ThemeStudio({ value, onChange }: ThemeStudioProps) {
         <div className="ts-block-title">
           <Palette />
           <div>
-            <h3>ערכת צבעים</h3>
-            <p>20 ערכות מוכנות, כולל זכוכית שקופה בסגנון iOS</p>
+            <h3>צבעים</h3>
+            <p>בחרו ערכה מוכנה</p>
           </div>
         </div>
         <div className="ts-palette-grid">
@@ -149,7 +149,7 @@ export function ThemeStudio({ value, onChange }: ThemeStudioProps) {
           onClick={() => setAdvanced((current) => !current)}
           aria-expanded={advanced}
         >
-          <Sliders /> הגדרות מתקדמות — בחירת צבעים ידנית
+          <Sliders /> צבעים ידניים (אופציונלי)
         </button>
         {advanced && (
           <div className="ts-advanced">
