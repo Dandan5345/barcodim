@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owns(uid) { return signedIn() && request.auth.uid == uid; }
+    function validUser(uid) {
+      return request.resource.data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt', 'driveConnected'
+      ]) && request.resource.data.uid == uid
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.driveConnected is bool;
+    }
+    function safeEventUpdate() {
+      return request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.slug == resource.data.slug
+        && request.resource.data.publicTokenHash == resource.data.publicTokenHash
+        && request.resource.data.driveFolderId == resource.data.driveFolderId
+        && request.resource.data.originalsFolderId == resource.data.originalsFolderId
+        && request.resource.data.thumbnailsFolderId == resource.data.thumbnailsFolderId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'coupleNames', 'eventDate', 'updatedAt', 'uploadEnabled', 'galleryEnabled',
+          'moderationEnabled', 'allowMultipleUpload', 'allowGuestCaptions', 'allowGuestNames',
+          'allowDownloads', 'maxFileSizeMb', 'maxFilesPerUpload', 'status', 'theme',
+          'coverImageDriveFileId'
+        ]);
+    }
+
+    match /users/{uid} {
+      allow get: if owns(uid);
+      allow list: if false;
+      allow create: if owns(uid) && validUser(uid);
+      allow update: if owns(uid) && validUser(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if owns(uid);
+    }
+
+    match /events/{eventId} {
+      allow get, list: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if false;
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && safeEventUpdate();
+      allow delete: if false;
+
+      match /photos/{photoId} {
+        allow get, list: if signedIn()
+          && get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid;
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /privateGoogleConnections/{uid} { allow read, write: if false; }
+    match /privateEventSecrets/{eventId} { allow read, write: if false; }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+!.dev.vars.example
+.dev.vars
+.wrangler/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+coverage/
+*.local
+.DS_Store
+worker-configuration.d.ts
+*.tsbuildinfo
