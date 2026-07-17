@@ -91,6 +91,7 @@ export function ownerEventDto(event: EventRecord, link: string) {
     createdAt: event.createdAt,
     updatedAt: event.updatedAt,
     coverImageDriveFileId: event.coverImageDriveFileId,
+    hasBackgroundImage: Boolean(event.coverImageDriveFileId),
     uploadEnabled: event.uploadEnabled,
     galleryEnabled: event.galleryEnabled,
     moderationEnabled: event.moderationEnabled,
@@ -124,6 +125,7 @@ export function publicEventDto(event: EventRecord) {
     maxFileSizeMb: event.maxFileSizeMb,
     maxFilesPerUpload: event.maxFilesPerUpload,
     photoCount: event.approvedPhotoCount,
+    hasBackgroundImage: Boolean(event.coverImageDriveFileId),
     theme: event.theme,
     status: event.status,
   };

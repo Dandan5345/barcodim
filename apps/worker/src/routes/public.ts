@@ -61,6 +61,33 @@ publicRoutes.get("/events/:slug/photos", async (c) => {
   return c.json({ photos: safe, nextCursor: null });
 });
 
+publicRoutes.get("/events/:slug/background", async (c) => {
+  await enforceRateLimit(
+    c.env,
+    c.req.raw,
+    `background:${c.req.param("slug")}`,
+    120,
+    60,
+  );
+  const event = await publicEvent(c, c.req.param("slug"), c.req.query("token"));
+  if (!event.coverImageDriveFileId)
+    throw new AppError(404, "BACKGROUND_NOT_FOUND", "לא הוגדרה תמונת רקע");
+  const { accessToken } = await driveAccess(c, event.ownerId);
+  const driveResponse = await fetchDriveFile(
+    accessToken,
+    event.coverImageDriveFileId,
+  );
+  const headers = new Headers();
+  headers.set(
+    "Content-Type",
+    driveResponse.headers.get("Content-Type") ?? "image/jpeg",
+  );
+  headers.set("Cache-Control", "private, max-age=3600");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+  return new Response(driveResponse.body, { status: 200, headers });
+});
+
 publicRoutes.post("/events/:slug/uploads", async (c) => {
   await enforceRateLimit(
     c.env,
@@ -166,7 +193,7 @@ publicRoutes.post("/events/:slug/uploads", async (c) => {
     if (failedUpload) throw failedUpload.reason;
     if (!driveFileId)
       throw new AppError(502, "DRIVE_UPLOAD_FAILED", "העלאת הקובץ נכשלה");
-    const approved = !event.moderationEnabled;
+    const approved = true;
     const now = new Date().toISOString();
     const photo: PhotoRecord = {
       id: photoId,

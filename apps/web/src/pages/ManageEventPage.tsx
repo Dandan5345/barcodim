@@ -7,6 +7,7 @@ import {
   EyeOff,
   FolderOpen,
   Image,
+  ImagePlus,
   Pause,
   Play,
   QrCode,
@@ -20,6 +21,7 @@ import { config } from "../config";
 import { useAuth } from "../hooks/useAuth";
 import { api, ApiClientError } from "../services/api";
 import type { EventView, PhotoView } from "../types";
+import { createThumbnail } from "../utils/images";
 import { downloadQrPng, downloadQrSvg, qrDataUrl } from "../utils/qr";
 
 function publicParts(
@@ -77,6 +79,10 @@ export function ManageEventPage() {
     parts
       ? `${config.workerUrl}/api/public/events/${encodeURIComponent(parts.slug)}/photos/${photo.id}/thumbnail?token=${encodeURIComponent(parts.token)}`
       : "";
+  const backgroundUrl =
+    parts && event?.hasBackgroundImage
+      ? `${config.workerUrl}/api/public/events/${encodeURIComponent(parts.slug)}/background?token=${encodeURIComponent(parts.token)}`
+      : "";
   const toggleEvent = async () => {
     if (!user || !event) return;
     setBusy("event");
@@ -94,7 +100,7 @@ export function ManageEventPage() {
     }
   };
   const toggleSetting = async (
-    key: "uploadEnabled" | "galleryEnabled" | "moderationEnabled",
+    key: "uploadEnabled" | "galleryEnabled",
     value: boolean,
   ) => {
     if (!user || !event) return;
@@ -108,7 +114,7 @@ export function ManageEventPage() {
   };
   const photoAction = async (
     photo: PhotoView,
-    action: "approve" | "reject" | "delete" | "visibility",
+    action: "delete" | "visibility",
   ) => {
     if (!user || !event) return;
     if (
@@ -121,10 +127,37 @@ export function ManageEventPage() {
       if (action === "delete") await api.deletePhoto(user, event.id, photo.id);
       else if (action === "visibility")
         await api.updatePhoto(user, event.id, photo.id, !photo.visible);
-      else await api.photoAction(user, event.id, photo.id, action);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "הפעולה נכשלה");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const changeBackground = async (file: File | undefined) => {
+    if (!file || !user || !event) return;
+    setBusy("background");
+    setError(null);
+    try {
+      const optimized = (await createThumbnail(file)) ?? file;
+      await api.uploadEventBackground(user, event.id, optimized);
+      await load();
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "תמונת הרקע לא נשמרה",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+  const removeBackground = async () => {
+    if (!user || !event || !event.hasBackgroundImage) return;
+    setBusy("background");
+    try {
+      await api.deleteEventBackground(user, event.id);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "הסרת הרקע נכשלה");
     } finally {
       setBusy(null);
     }
@@ -169,6 +202,12 @@ export function ManageEventPage() {
           האירוע נוצר! הקישור וה־QR מוכנים לשיתוף.
         </div>
       )}
+      {(location.state as { backgroundWarning?: boolean } | null)
+        ?.backgroundWarning && (
+        <div className="notice warning">
+          האירוע נוצר, אבל תמונת הרקע לא נשמרה. אפשר להעלות אותה שוב כאן.
+        </div>
+      )}
       {error && (
         <div className="notice error" role="alert">
           {error}
@@ -178,9 +217,16 @@ export function ManageEventPage() {
         </div>
       )}
       <div
-        className="manage-hero"
+        className={`manage-hero ${backgroundUrl ? "has-background" : ""}`}
         style={
-          { "--event-color": event.theme.primaryColor } as React.CSSProperties
+          {
+            "--event-color": event.theme.primaryColor,
+            ...(backgroundUrl
+              ? {
+                  backgroundImage: `linear-gradient(90deg, rgba(8,20,42,.88), rgba(8,20,42,.35)), url(${backgroundUrl})`,
+                }
+              : {}),
+          } as React.CSSProperties
         }
       >
         <div>
@@ -230,8 +276,8 @@ export function ManageEventPage() {
         </article>
         <article>
           <Check />
-          <strong>{event.approvedPhotoCount ?? 0}</strong>
-          <span>תמונות מאושרות</span>
+          <strong>{event.approvedPhotoCount ?? event.photoCount}</strong>
+          <span>מופיעות בגלריה</span>
         </article>
         <article>
           <Eye />
@@ -308,11 +354,38 @@ export function ManageEventPage() {
             checked={event.galleryEnabled}
             onChange={(v) => void toggleSetting("galleryEnabled", v)}
           />
-          <QuickToggle
-            title="אישור תמונות ידני"
-            checked={event.moderationEnabled ?? false}
-            onChange={(v) => void toggleSetting("moderationEnabled", v)}
-          />
+          <div className="background-manager">
+            <span>
+              <ImagePlus /> תמונת רקע לאורחים
+            </span>
+            <label className="button secondary small">
+              <ImagePlus />{" "}
+              {busy === "background"
+                ? "שומרים…"
+                : event.hasBackgroundImage
+                  ? "החלפת רקע"
+                  : "הוספת רקע"}
+              <input
+                className="sr-only"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                disabled={busy === "background"}
+                onChange={(e) => {
+                  void changeBackground(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {event.hasBackgroundImage && (
+              <button
+                className="button ghost small"
+                onClick={() => void removeBackground()}
+                disabled={busy === "background"}
+              >
+                <Trash2 /> הסרת רקע
+              </button>
+            )}
+          </div>
           {event.driveFolderUrl && (
             <a
               className="drive-link"
@@ -330,10 +403,7 @@ export function ManageEventPage() {
           <Image />
           <div>
             <h2>תמונות האירוע</h2>
-            <p>
-              {photos.filter((p) => p.status === "pending").length} תמונות
-              ממתינות לאישור
-            </p>
+            <p>כל תמונה חדשה מתפרסמת מיד; אפשר להסתיר או למחוק בכל עת.</p>
           </div>
         </div>
         {photos.length === 0 ? (
@@ -357,12 +427,10 @@ export function ManageEventPage() {
                     <Image />
                   </div>
                 )}
-                <span className={`photo-status ${photo.status}`}>
-                  {photo.status === "pending"
-                    ? "ממתינה"
-                    : photo.status === "approved"
-                      ? "מאושרת"
-                      : "נדחתה"}
+                <span
+                  className={`photo-status ${photo.visible ? "approved" : "pending"}`}
+                >
+                  {photo.visible ? "בגלריה" : "מוסתרת"}
                 </span>
                 <div className="admin-photo-info">
                   <strong>{photo.guestName || "אורח/ת"}</strong>
@@ -374,24 +442,6 @@ export function ManageEventPage() {
                   </small>
                   {photo.caption && <p>{photo.caption}</p>}
                   <div>
-                    {photo.status === "pending" && (
-                      <>
-                        <button
-                          className="icon-button approve"
-                          onClick={() => void photoAction(photo, "approve")}
-                          aria-label="אישור"
-                        >
-                          <Check />
-                        </button>
-                        <button
-                          className="icon-button reject"
-                          onClick={() => void photoAction(photo, "reject")}
-                          aria-label="דחייה"
-                        >
-                          <X />
-                        </button>
-                      </>
-                    )}
                     <button
                       className="icon-button"
                       onClick={() => void photoAction(photo, "visibility")}

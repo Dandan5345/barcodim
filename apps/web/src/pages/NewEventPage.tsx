@@ -1,31 +1,33 @@
 import {
   ArrowLeft,
   Calendar,
+  Camera,
   Check,
+  Cloud,
   Eye,
   Heart,
-  Image,
+  ImagePlus,
+  Images,
   Palette,
-  Settings2,
+  Sparkles,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { api, ApiClientError } from "../services/api";
+import { createThumbnail } from "../utils/images";
 
 interface FormState {
   title: string;
   coupleNames: string;
   eventType: string;
   eventDate: string;
-  moderationEnabled: boolean;
-  allowGuestNames: boolean;
-  allowGuestCaptions: boolean;
   allowMultipleUpload: boolean;
   allowDownloads: boolean;
   maxFileSizeMb: number;
   maxFilesPerUpload: number;
   primaryColor: string;
+  backgroundStyle: "glass" | "soft" | "classic";
   legalConsent: boolean;
 }
 
@@ -34,14 +36,12 @@ const initial: FormState = {
   coupleNames: "",
   eventType: "wedding",
   eventDate: "",
-  moderationEnabled: false,
-  allowGuestNames: true,
-  allowGuestCaptions: true,
   allowMultipleUpload: true,
   allowDownloads: false,
   maxFileSizeMb: 25,
   maxFilesPerUpload: 10,
-  primaryColor: "#9b6b63",
+  primaryColor: "#55bff3",
+  backgroundStyle: "glass",
   legalConsent: false,
 };
 
@@ -49,14 +49,55 @@ export function NewEventPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState(initial);
+  const [background, setBackground] = useState<File | null>(null);
+  const [drive, setDrive] = useState<{
+    connected: boolean;
+    googleAccountEmail: string | null;
+  } | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const previewUrl = useMemo(
+    () => (background ? URL.createObjectURL(background) : ""),
+    [background],
+  );
+
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl],
+  );
+  useEffect(() => {
+    if (!user) return;
+    void api
+      .driveStatus(user)
+      .then(setDrive)
+      .catch(() => setDrive({ connected: false, googleAccountEmail: null }));
+  }, [user]);
+
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const connectDrive = async () => {
     if (!user) return;
+    setConnecting(true);
+    setError(null);
+    try {
+      const { authorizationUrl } = await api.startDrive(
+        user,
+        "/dashboard/events/new",
+      );
+      window.location.assign(authorizationUrl);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "החיבור נכשל");
+      setConnecting(false);
+    }
+  };
+
+  const submit = async (submitEvent: FormEvent) => {
+    submitEvent.preventDefault();
+    if (!user || !drive?.connected) return;
     setSaving(true);
     setError(null);
     try {
@@ -64,10 +105,22 @@ export function NewEventPage() {
         ...form,
         eventDate: form.eventDate || null,
         coupleNames: form.coupleNames || undefined,
+        moderationEnabled: false,
+        allowGuestNames: false,
+        allowGuestCaptions: false,
       });
+      let backgroundWarning = false;
+      if (background) {
+        try {
+          const optimized = (await createThumbnail(background)) ?? background;
+          await api.uploadEventBackground(user, result.event.id, optimized);
+        } catch {
+          backgroundWarning = true;
+        }
+      }
       void navigate(`/dashboard/events/${result.event.id}`, {
         replace: true,
-        state: { created: true },
+        state: { created: true, backgroundWarning },
       });
     } catch (reason) {
       setError(
@@ -80,26 +133,57 @@ export function NewEventPage() {
   };
 
   return (
-    <main className="shell page-pad create-page">
+    <main className="shell page-pad create-page create-page-v2">
       <div className="breadcrumb">
         <Link to="/dashboard">האירועים שלי</Link>
         <ArrowLeft /> אירוע חדש
       </div>
-      <div className="page-title-row">
+      <div className="page-title-row create-title-v2">
         <div>
-          <span className="eyebrow">אירוע חדש</span>
-          <h1>בואו ניצור משהו בלתי נשכח</h1>
-          <p>כל ההגדרות ניתנות לשינוי גם בהמשך.</p>
+          <span className="eyebrow">
+            <Sparkles /> הגלריה שלכם
+          </span>
+          <h1>יוצרים מקום יפה לכל הרגעים</h1>
+          <p>מגדירים אירוע, מוסיפים תמונת רקע ומקבלים QR מוכן לשיתוף.</p>
         </div>
       </div>
+
       <form className="create-layout" onSubmit={(event) => void submit(event)}>
         <div className="form-stack">
-          <section className="form-card">
+          <section
+            className={`drive-connect-card ${drive?.connected ? "connected" : ""}`}
+          >
+            <span className="drive-connect-icon">
+              {drive?.connected ? <Check /> : <Cloud />}
+            </span>
+            <div>
+              <h2>
+                {drive?.connected ? "Google Drive מחובר" : "חיבור Google Drive"}
+              </h2>
+              <p>
+                {drive?.connected
+                  ? `התמונות יישמרו ישירות ב־${drive.googleAccountEmail ?? "Drive שלכם"}`
+                  : "כדי ליצור אירוע, חברו את החשבון שבו תרצו לשמור את כל התמונות המקוריות."}
+              </p>
+            </div>
+            {drive && !drive.connected && (
+              <button
+                className="button drive-button"
+                type="button"
+                onClick={() => void connectDrive()}
+                disabled={connecting}
+              >
+                <Cloud /> {connecting ? "פותחים את Google…" : "חיבור עכשיו"}
+              </button>
+            )}
+          </section>
+
+          <section className="form-card glass-form-card">
             <div className="form-card-title">
               <Heart />
               <div>
                 <h2>פרטי האירוע</h2>
-                <p>השם והפרטים שיופיעו לאורחים</p>
+                <p>מה האורחים יראו כשהם יסרקו את ה־QR</p>
               </div>
             </div>
             <label>
@@ -149,59 +233,85 @@ export function NewEventPage() {
               </span>
             </label>
           </section>
-          <section className="form-card">
+
+          <section className="form-card glass-form-card">
             <div className="form-card-title">
-              <Settings2 />
+              <ImagePlus />
               <div>
-                <h2>הגדרות גלריה</h2>
-                <p>בחרו איך התמונות ייכנסו לאירוע</p>
+                <h2>תמונת רקע</h2>
+                <p>תמונה של הזוג, המשפחה או המקום תיצור כניסה אישית לאירוע</p>
               </div>
             </div>
-            <Toggle
-              checked={form.moderationEnabled}
-              onChange={(v) => update("moderationEnabled", v)}
-              title="אישור תמונות לפני הצגה"
-              text="תמונות ימתינו לאישור שלכם"
-            />
-            <Toggle
-              checked={form.allowGuestNames}
-              onChange={(v) => update("allowGuestNames", v)}
-              title="הוספת שם האורח"
-              text="אורחים יוכלו להזדהות לצד התמונה"
-            />
-            <Toggle
-              checked={form.allowGuestCaptions}
-              onChange={(v) => update("allowGuestCaptions", v)}
-              title="כיתוב לתמונה"
-              text="אורחים יוכלו לצרף כמה מילים"
-            />
-            <Toggle
-              checked={form.allowMultipleUpload}
-              onChange={(v) => update("allowMultipleUpload", v)}
-              title="בחירת מספר תמונות"
-              text="עד 10 תמונות בכל סבב"
-            />
-          </section>
-          <section className="form-card">
-            <div className="form-card-title">
-              <Palette />
-              <div>
-                <h2>מראה האירוע</h2>
-                <p>בחרו צבע שיוביל את עמוד הגלריה</p>
-              </div>
-            </div>
-            <label>
-              צבע ראשי
-              <div className="color-row">
-                <input
-                  type="color"
-                  value={form.primaryColor}
-                  onChange={(e) => update("primaryColor", e.target.value)}
-                />
-                <span>{form.primaryColor}</span>
-              </div>
+            <label
+              className={`background-picker ${previewUrl ? "has-image" : ""}`}
+            >
+              {previewUrl ? (
+                <img src={previewUrl} alt="תצוגה מקדימה של הרקע" />
+              ) : (
+                <span>
+                  <ImagePlus />
+                  <strong>בחירת תמונת רקע</strong>
+                  <small>JPG, PNG או WebP • התמונה תותאם למסך</small>
+                </span>
+              )}
+              <input
+                className="sr-only"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                onChange={(event) =>
+                  setBackground(event.target.files?.[0] ?? null)
+                }
+              />
+              {previewUrl && <i>החלפת תמונה</i>}
             </label>
+            <div className="theme-controls">
+              <label>
+                <Palette /> צבע מוביל
+                <div className="color-row">
+                  <input
+                    type="color"
+                    value={form.primaryColor}
+                    onChange={(e) => update("primaryColor", e.target.value)}
+                  />
+                  <span>{form.primaryColor}</span>
+                </div>
+              </label>
+              <fieldset>
+                <legend>סגנון</legend>
+                <div className="style-options">
+                  {(
+                    [
+                      ["glass", "זכוכית iOS"],
+                      ["soft", "רך"],
+                      ["classic", "קלאסי"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label
+                      key={value}
+                      className={form.backgroundStyle === value ? "active" : ""}
+                    >
+                      <input
+                        type="radio"
+                        name="backgroundStyle"
+                        value={value}
+                        checked={form.backgroundStyle === value}
+                        onChange={() => update("backgroundStyle", value)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
           </section>
+
+          <div className="auto-publish-note">
+            <Check />
+            <span>
+              <strong>התמונות יופיעו מיד.</strong> אין שלב אישור—כל אורח בוחר
+              תמונה והיא עולה ישר לגלריה.
+            </span>
+          </div>
           <label className="consent">
             <input
               type="checkbox"
@@ -225,75 +335,54 @@ export function NewEventPage() {
             <button
               className="button primary large"
               type="submit"
-              disabled={saving || !form.legalConsent}
+              disabled={saving || !form.legalConsent || !drive?.connected}
             >
-              {saving ? "יוצרים תיקיות וקישור…" : "יצירת האירוע"} <ArrowLeft />
+              {saving ? "יוצרים את האירוע…" : "יצירת האירוע"} <ArrowLeft />
             </button>
           </div>
         </div>
+
         <aside className="preview-sticky">
           <div className="preview-label">
-            <Eye /> תצוגה מקדימה
+            <Eye /> תצוגה מקדימה לאורחים
           </div>
           <div
-            className="event-preview"
+            className={`event-preview event-preview-v2 theme-${form.backgroundStyle}`}
             style={
-              { "--event-color": form.primaryColor } as React.CSSProperties
+              {
+                "--event-color": form.primaryColor,
+                ...(previewUrl
+                  ? { backgroundImage: `url(${previewUrl})` }
+                  : {}),
+              } as React.CSSProperties
             }
           >
-            <div className="preview-cover">
-              <Image />
-            </div>
-            <small>ברוכים הבאים לאירוע של</small>
-            <h2>{form.coupleNames || form.title || "האירוע שלכם"}</h2>
-            <span>
-              {form.eventDate
-                ? new Intl.DateTimeFormat("he-IL", {
-                    dateStyle: "long",
-                  }).format(new Date(form.eventDate))
-                : "התאריך שלכם"}
-            </span>
-            <button type="button">
-              <Image /> צלמו והעלו תמונה
-            </button>
-            <div className="preview-thumbs">
-              <i />
-              <i />
-              <i />
+            <div className="preview-glow" />
+            <div className="preview-glass">
+              <small>ברוכים הבאים לאירוע של</small>
+              <h2>{form.coupleNames || form.title || "האירוע שלכם"}</h2>
+              <span>
+                {form.eventDate
+                  ? new Intl.DateTimeFormat("he-IL", {
+                      dateStyle: "long",
+                    }).format(new Date(form.eventDate))
+                  : "התאריך שלכם"}
+              </span>
+              <div className="preview-actions-v2">
+                <button type="button">
+                  <Camera /> מצלמה
+                </button>
+                <button type="button">
+                  <Images /> גלריה
+                </button>
+              </div>
             </div>
           </div>
           <p>
-            <Check /> ניתן לשנות הכול גם אחרי היצירה
+            <Check /> כך ייראה המסך מיד אחרי סריקת ה־QR
           </p>
         </aside>
       </form>
     </main>
-  );
-}
-
-function Toggle({
-  checked,
-  onChange,
-  title,
-  text,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  title: string;
-  text: string;
-}) {
-  return (
-    <label className="toggle-row">
-      <span>
-        <strong>{title}</strong>
-        <small>{text}</small>
-      </span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <i aria-hidden="true" />
-    </label>
   );
 }

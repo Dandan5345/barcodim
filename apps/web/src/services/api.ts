@@ -48,10 +48,10 @@ export const api = {
       {},
       user,
     ),
-  startDrive: (user: User) =>
+  startDrive: (user: User, returnPath = "/dashboard") =>
     request<{ authorizationUrl: string }>(
       "/api/drive/connect/start",
-      { method: "POST" },
+      { method: "POST", body: JSON.stringify({ returnPath }) },
       user,
     ),
   disconnectDrive: (user: User) =>
@@ -74,6 +74,21 @@ export const api = {
     request<{ event: EventView }>(
       `/api/events/${encodeURIComponent(id)}`,
       { method: "PATCH", body: JSON.stringify(data) },
+      user,
+    ),
+  uploadEventBackground: (user: User, id: string, file: File) => {
+    const form = new FormData();
+    form.set("background", file);
+    return request<{ hasBackgroundImage: boolean }>(
+      `/api/events/${encodeURIComponent(id)}/background`,
+      { method: "POST", body: form },
+      user,
+    );
+  },
+  deleteEventBackground: (user: User, id: string) =>
+    request(
+      `/api/events/${encodeURIComponent(id)}/background`,
+      { method: "DELETE" },
       user,
     ),
   eventAction: (user: User, id: string, action: "close" | "reopen") =>

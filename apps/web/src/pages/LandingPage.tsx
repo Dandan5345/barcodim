@@ -38,9 +38,11 @@ export function LandingPage() {
     <main>
       <section className="hero shell">
         <div className="hero-copy">
-          <span className="eyebrow">
-            <Heart size={15} fill="currentColor" /> הרגעים שלכם, דרך העיניים של
-            כולם
+          <span className="eyebrow landing-kicker">
+            <Heart size={15} fill="currentColor" />
+            <b dir="ltr">Event Memories barcodim</b>
+            <i>•</i>
+            <span>זיכרונות מהאירוע</span>
           </span>
           <h1>
             כל הזיכרונות מהאירוע
@@ -67,7 +69,7 @@ export function LandingPage() {
               <Check /> בלי אפליקציה
             </span>
             <span>
-              <Check /> בשליטתכם
+              <Check /> עולה מיד לגלריה
             </span>
           </div>
         </div>
@@ -77,7 +79,7 @@ export function LandingPage() {
               <span>9:41</span>
               <span>● ● ●</span>
             </div>
-            <div className="event-demo-title">
+            <div className="event-demo-title glass-demo-title">
               <small>החתונה של</small>
               <strong>מאיה ועידו</strong>
               <span>י״ח בסיוון תשפ״ו</span>
@@ -185,8 +187,11 @@ export function LandingPage() {
             </p>
           </details>
           <details>
-            <summary>אפשר לאשר תמונות לפני שהן מופיעות?</summary>
-            <p>כן. אפשר להפעיל מצב אישור, להסתיר, לדחות או למחוק תמונות.</p>
+            <summary>מתי תמונה מופיעה בגלריה?</summary>
+            <p>
+              מיד. ברגע שהאורח בוחר תמונה ההעלאה מתחילה, ובסיומה היא מופיעה
+              באלבום החי ללא המתנה לאישור.
+            </p>
           </details>
           <details>
             <summary>זה באמת בחינם?</summary>
@@ -210,7 +215,7 @@ export function LandingPage() {
       </section>
       <footer className="footer">
         <div className="shell footer-inner">
-          <span>© 2026 Event Memories</span>
+          <span>© 2026 Event Memories barcodim • זיכרונות מהאירוע</span>
           <div>
             <Link to="/privacy">פרטיות</Link>
             <Link to="/terms">תנאי שימוש</Link>

@@ -28,12 +28,21 @@ driveRoutes.post("/connect/start", async (c) => {
   const state = randomToken(32);
   const verifier = randomToken(48);
   const challenge = await sha256(verifier);
+  const requested = await c.req
+    .json<{ returnPath?: string }>()
+    .catch(() => ({ returnPath: undefined }));
+  const returnPath = ["/dashboard", "/dashboard/events/new"].includes(
+    requested.returnPath ?? "",
+  )
+    ? requested.returnPath
+    : "/dashboard";
   await c.env.RATE_LIMITS.put(
     `oauth:${state}`,
     JSON.stringify({
       uid: c.get("authUser").uid,
       verifier,
       createdAt: Date.now(),
+      returnPath,
     }),
     { expirationTtl: 600 },
   );
@@ -59,6 +68,7 @@ driveRoutes.get("/connect/callback", async (c) => {
     uid: string;
     verifier: string;
     createdAt: number;
+    returnPath?: string;
   };
   if (Date.now() - parsed.createdAt > 600_000)
     throw new AppError(401, "OAUTH_STATE_EXPIRED", "בקשת החיבור פגה; נסו שוב");
@@ -96,7 +106,12 @@ driveRoutes.get("/connect/callback", async (c) => {
       "driveConnected",
       "updatedAt",
     ]);
-  return c.redirect(`${destination}/#/dashboard?drive=connected`);
+  const returnPath = ["/dashboard", "/dashboard/events/new"].includes(
+    parsed.returnPath ?? "",
+  )
+    ? parsed.returnPath
+    : "/dashboard";
+  return c.redirect(`${destination}/#${returnPath}?drive=connected`);
 });
 
 driveRoutes.get("/status", async (c) => {

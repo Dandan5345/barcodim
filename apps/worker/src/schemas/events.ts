@@ -2,6 +2,7 @@ import { z } from "zod";
 import { FREE_LIMITS } from "../types/models";
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const backgroundStyle = z.enum(["glass", "soft", "classic"]);
 
 export const createEventSchema = z.object({
   title: z.string().trim().min(2).max(100),
@@ -32,6 +33,7 @@ export const createEventSchema = z.object({
     .max(FREE_LIMITS.maxFilesPerUpload)
     .default(FREE_LIMITS.maxFilesPerUpload),
   primaryColor: color.default("#9b6b63"),
+  backgroundStyle: backgroundStyle.default("glass"),
   legalConsent: z.literal(true),
 });
 
@@ -54,6 +56,7 @@ export const updateEventSchema = z
       .min(1)
       .max(FREE_LIMITS.maxFilesPerUpload),
     primaryColor: color,
+    backgroundStyle,
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, "No fields supplied");

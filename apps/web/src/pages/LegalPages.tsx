@@ -7,7 +7,7 @@ function LegalLayout({
 }) {
   return (
     <main className="legal-page shell">
-      <span className="eyebrow">Event Memories</span>
+      <span className="eyebrow">Event Memories barcodim</span>
       <h1>{title}</h1>
       <div className="legal-content">{children}</div>
       <p className="legal-disclaimer">
@@ -24,7 +24,7 @@ export function PrivacyPage() {
       <h2>איך המערכת עובדת</h2>
       <p>
         בעל האירוע מחבר תיקייה ב־Google Drive. התמונות המקוריות שאורחים מעלים
-        נשמרות בחשבון ה־Drive שלו ולא באחסון תמונות של Event Memories.
+        נשמרות בחשבון ה־Drive שלו ולא באחסון תמונות של Event Memories barcodim.
       </p>
       <h2>איזה מידע נשמר</h2>
       <p>

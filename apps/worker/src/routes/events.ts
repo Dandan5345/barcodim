@@ -11,9 +11,11 @@ import {
   createDriveFolder,
   deleteDriveFile,
   driveFolderUrl,
+  uploadDriveFile,
 } from "../services/googleDrive";
 import { encryptSecret, randomToken, sha256 } from "../utils/crypto";
 import { AppError, cleanText } from "../utils/http";
+import { extensionForMime, validateImage } from "../utils/files";
 import {
   driveAccess,
   eventToken,
@@ -61,7 +63,10 @@ eventRoutes.post("/", async (c) => {
   try {
     let rootFolderId = connection.rootFolderId;
     if (!rootFolderId) {
-      rootFolderId = await createDriveFolder(accessToken, "Event Memories");
+      rootFolderId = await createDriveFolder(
+        accessToken,
+        "Event Memories barcodim",
+      );
       await c
         .get("firestore")
         .upsert(
@@ -104,10 +109,10 @@ eventRoutes.post("/", async (c) => {
       coverImageDriveFileId: null,
       uploadEnabled: true,
       galleryEnabled: true,
-      moderationEnabled: parsed.data.moderationEnabled,
+      moderationEnabled: false,
       allowMultipleUpload: parsed.data.allowMultipleUpload,
-      allowGuestCaptions: parsed.data.allowGuestCaptions,
-      allowGuestNames: parsed.data.allowGuestNames,
+      allowGuestCaptions: false,
+      allowGuestNames: false,
       allowDownloads: parsed.data.allowDownloads,
       maxFileSizeMb: parsed.data.maxFileSizeMb,
       maxFilesPerUpload: parsed.data.maxFilesPerUpload,
@@ -116,7 +121,7 @@ eventRoutes.post("/", async (c) => {
       approvedPhotoCount: 0,
       theme: {
         primaryColor: parsed.data.primaryColor,
-        backgroundStyle: "soft",
+        backgroundStyle: parsed.data.backgroundStyle,
         fontFamily: "system",
       },
     };
@@ -180,6 +185,69 @@ eventRoutes.get("/:eventId", async (c) => {
   });
 });
 
+eventRoutes.post("/:eventId/background", async (c) => {
+  const event = await ownerEvent(c, c.req.param("eventId"));
+  const form = await c.req.formData();
+  const background = form.get("background");
+  if (!(background instanceof File))
+    throw new AppError(422, "MISSING_BACKGROUND", "לא צורפה תמונת רקע");
+  const mime = await validateImage(background, 10 * 1024 * 1024);
+  const { accessToken } = await driveAccess(c, event.ownerId);
+  const fileName = `event-background-${crypto.randomUUID().slice(0, 8)}.${extensionForMime(mime)}`;
+  let uploadedFileId: string | undefined;
+  try {
+    uploadedFileId = await uploadDriveFile(
+      accessToken,
+      background,
+      fileName,
+      event.driveFolderId,
+    );
+    const now = new Date().toISOString();
+    await c
+      .get("firestore")
+      .upsert(
+        `events/${event.id}`,
+        { coverImageDriveFileId: uploadedFileId, updatedAt: now },
+        ["coverImageDriveFileId", "updatedAt"],
+      );
+    if (
+      event.coverImageDriveFileId &&
+      event.coverImageDriveFileId !== uploadedFileId
+    ) {
+      try {
+        await deleteDriveFile(accessToken, event.coverImageDriveFileId);
+      } catch {
+        /* the new background is already active; stale-file cleanup is best effort */
+      }
+    }
+    return c.json({ hasBackgroundImage: true, updatedAt: now });
+  } catch (error) {
+    if (uploadedFileId) {
+      try {
+        await deleteDriveFile(accessToken, uploadedFileId);
+      } catch {
+        /* best-effort rollback */
+      }
+    }
+    throw error;
+  }
+});
+
+eventRoutes.delete("/:eventId/background", async (c) => {
+  const event = await ownerEvent(c, c.req.param("eventId"));
+  if (!event.coverImageDriveFileId) return c.body(null, 204);
+  const { accessToken } = await driveAccess(c, event.ownerId);
+  await deleteDriveFile(accessToken, event.coverImageDriveFileId);
+  await c
+    .get("firestore")
+    .upsert(
+      `events/${event.id}`,
+      { coverImageDriveFileId: null, updatedAt: new Date().toISOString() },
+      ["coverImageDriveFileId", "updatedAt"],
+    );
+  return c.body(null, 204);
+});
+
 eventRoutes.patch("/:eventId", async (c) => {
   const event = await ownerEvent(c, c.req.param("eventId"));
   const parsed = updateEventSchema.safeParse(
@@ -191,9 +259,18 @@ eventRoutes.patch("/:eventId", async (c) => {
     ...parsed.data,
     updatedAt: new Date().toISOString(),
   };
-  if (parsed.data.primaryColor) {
-    data.theme = { ...event.theme, primaryColor: parsed.data.primaryColor };
+  if (parsed.data.primaryColor || parsed.data.backgroundStyle) {
+    data.theme = {
+      ...event.theme,
+      ...(parsed.data.primaryColor
+        ? { primaryColor: parsed.data.primaryColor }
+        : {}),
+      ...(parsed.data.backgroundStyle
+        ? { backgroundStyle: parsed.data.backgroundStyle }
+        : {}),
+    };
     delete data.primaryColor;
+    delete data.backgroundStyle;
   }
   await c
     .get("firestore")
@@ -272,13 +349,16 @@ eventRoutes.patch("/:eventId/photos/:photoId", async (c) => {
     .get("firestore")
     .get<PhotoRecord>(`events/${event.id}/photos/${c.req.param("photoId")}`);
   if (!photo) throw new AppError(404, "PHOTO_NOT_FOUND", "התמונה לא נמצאה");
-  await c
-    .get("firestore")
-    .upsert(
-      `events/${event.id}/photos/${photo.id}`,
-      { visible: parsed.data.visible },
-      ["visible"],
-    );
+  const shouldPublish = parsed.data.visible && photo.status !== "approved";
+  if (shouldPublish) await c.get("firestore").adjustApprovedCount(event.id, 1);
+  await c.get("firestore").upsert(
+    `events/${event.id}/photos/${photo.id}`,
+    {
+      visible: parsed.data.visible,
+      ...(shouldPublish ? { status: "approved" } : {}),
+    },
+    shouldPublish ? ["visible", "status"] : ["visible"],
+  );
   return c.json({ visible: parsed.data.visible });
 });
 

@@ -24,6 +24,7 @@ export interface EventView {
   status: EventStatus;
   photoCount: number;
   approvedPhotoCount?: number;
+  hasBackgroundImage?: boolean;
   theme: { primaryColor: string; backgroundStyle: string; fontFamily: string };
   publicUrl?: string;
   driveFolderUrl?: string;

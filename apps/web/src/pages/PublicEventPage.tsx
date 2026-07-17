@@ -3,13 +3,12 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Eye,
   Heart,
   Image as ImageIcon,
   Images,
   LoaderCircle,
-  Send,
   Share2,
-  Upload,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -49,15 +48,12 @@ export function PublicEventPage() {
   const [event, setEvent] = useState<EventView | null>(null);
   const [photos, setPhotos] = useState<PhotoView[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
-  const [guestName, setGuestName] = useState("");
-  const [caption, setCaption] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
-  const uploadRegion = useRef<HTMLDivElement>(null);
   const touchStart = useRef<number | null>(null);
 
   const loadPhotos = useCallback(async () => {
@@ -69,7 +65,9 @@ export function PublicEventPage() {
         !(reason instanceof ApiClientError) ||
         reason.code !== "GALLERY_CLOSED"
       )
-        setError(reason instanceof Error ? reason.message : "הגלריה לא נטענה");
+        setMessage(
+          reason instanceof Error ? reason.message : "הגלריה לא נטענה",
+        );
     }
   }, [slug, token]);
 
@@ -78,24 +76,23 @@ export function PublicEventPage() {
     void api
       .publicEvent(slug, token)
       .then(({ event: result }) => {
-        if (active) {
-          setEvent(result);
-          setLoading(false);
-          if (result.galleryEnabled) void loadPhotos();
-        }
+        if (!active) return;
+        setEvent(result);
+        setLoading(false);
+        if (result.galleryEnabled) void loadPhotos();
       })
       .catch((reason: unknown) => {
-        if (active) {
-          setError(
-            reason instanceof Error ? reason.message : "הקישור אינו תקין",
-          );
-          setLoading(false);
-        }
+        if (!active) return;
+        setMessage(
+          reason instanceof Error ? reason.message : "הקישור אינו תקין",
+        );
+        setLoading(false);
       });
     return () => {
       active = false;
     };
   }, [loadPhotos, slug, token]);
+
   useEffect(() => {
     if (!event?.galleryEnabled) return;
     const interval = window.setInterval(() => void loadPhotos(), 8_000);
@@ -125,7 +122,6 @@ export function PublicEventPage() {
       );
       if (status.state === "done") void loadPhotos();
     });
-
     void queuedUploads().then((queued) => {
       const relevant = queued.filter(
         (upload) => upload.slug === slug && upload.token === token,
@@ -150,34 +146,10 @@ export function PublicEventPage() {
     return stop;
   }, [loadPhotos, slug, token]);
 
-  const choose = (files: FileList | null) => {
-    if (!files || !event) return;
-    const selectedFiles = Array.from(files).slice(0, event.maxFilesPerUpload);
-    setUploads(
-      selectedFiles.map((file) => ({
-        id: crypto.randomUUID(),
-        file,
-        progress: 0,
-        state: "waiting",
-      })),
-    );
-    setTimeout(
-      () =>
-        uploadRegion.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        }),
-      50,
-    );
-  };
-
-  const performUploads = async () => {
+  const uploadItems = async (items: UploadItem[]) => {
     if (!event) return;
-    const pending = uploads.filter(
-      (upload) => upload.state === "waiting" || upload.state === "error",
-    );
     await Promise.all(
-      pending.map(async (item) => {
+      items.map(async (item) => {
         if (item.file.size > event.maxFileSizeMb * 1024 * 1024) {
           setUploads((current) =>
             current.map((upload) =>
@@ -185,7 +157,7 @@ export function PublicEventPage() {
                 ? {
                     ...upload,
                     state: "error",
-                    error: `מעל ${event.maxFileSizeMb}MB`,
+                    error: `התמונה גדולה מ־${event.maxFileSizeMb}MB`,
                   }
                 : upload,
             ),
@@ -195,7 +167,7 @@ export function PublicEventPage() {
         setUploads((current) =>
           current.map((upload) =>
             upload.id === item.id
-              ? { ...upload, state: "uploading", progress: 1 }
+              ? uploadWithoutError(upload, "uploading", 1)
               : upload,
           ),
         );
@@ -211,27 +183,25 @@ export function PublicEventPage() {
                 token,
                 file: item.file,
                 thumbnail,
-                guestName: event.allowGuestNames ? guestName : "",
-                caption: event.allowGuestCaptions ? caption : "",
+                guestName: "",
+                caption: "",
                 fingerprint,
               });
               setUploads((current) =>
                 current.map((upload) =>
                   upload.id === item.id
-                    ? { ...upload, state: "uploading", progress: 10 }
+                    ? uploadWithoutError(upload, "uploading", 10)
                     : upload,
                 ),
               );
               return;
             } catch {
-              // Continue with foreground upload when durable upload is unavailable.
+              // Use a foreground upload when background sync is unavailable.
             }
           }
           const form = new FormData();
           form.set("original", item.file);
           if (thumbnail) form.set("thumbnail", thumbnail);
-          if (event.allowGuestNames) form.set("guestName", guestName);
-          if (event.allowGuestCaptions) form.set("caption", caption);
           form.set("fingerprint", fingerprint);
           form.set("uploadId", item.id);
           await uploadPublicPhoto(
@@ -249,7 +219,7 @@ export function PublicEventPage() {
           setUploads((current) =>
             current.map((upload) =>
               upload.id === item.id
-                ? { ...upload, state: "done", progress: 100 }
+                ? uploadWithoutError(upload, "done", 100)
                 : upload,
             ),
           );
@@ -272,27 +242,41 @@ export function PublicEventPage() {
     await loadPhotos();
   };
 
+  const choose = (files: FileList | null) => {
+    if (!files || !event) return;
+    const items = Array.from(files)
+      .slice(0, event.maxFilesPerUpload)
+      .map<UploadItem>((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        progress: 0,
+        state: "waiting",
+      }));
+    if (!items.length) return;
+    setUploads((current) => [...items, ...current].slice(0, 20));
+    void uploadItems(items);
+  };
+
   const photoUrl = (photo: PhotoView, variant: "thumbnail" | "preview") =>
     `${config.workerUrl}/api/public/events/${encodeURIComponent(slug)}/photos/${photo.id}/${variant}?token=${encodeURIComponent(token)}`;
+  const backgroundUrl = event?.hasBackgroundImage
+    ? `${config.workerUrl}/api/public/events/${encodeURIComponent(slug)}/background?token=${encodeURIComponent(token)}`
+    : "";
   const imageFailed = (photoId: string, variant: string) =>
     failedImages.has(`${photoId}:${variant}`);
   const markImageFailed = (photoId: string, variant: string) =>
-    setFailedImages((current) => {
-      const next = new Set(current);
-      next.add(`${photoId}:${variant}`);
-      return next;
-    });
+    setFailedImages((current) => new Set(current).add(`${photoId}:${variant}`));
   const share = async () => {
-    if (navigator.share)
+    if (navigator.share) {
       await navigator.share({
         ...(event?.title ? { title: event.title } : {}),
         url: location.href,
       });
-    else {
-      await navigator.clipboard.writeText(location.href);
-      setError("הקישור הועתק");
-      setTimeout(() => setError(null), 1800);
+      return;
     }
+    await navigator.clipboard.writeText(location.href);
+    setMessage("הקישור הועתק");
+    setTimeout(() => setMessage(null), 1800);
   };
   const moveModal = (direction: -1 | 1) =>
     setSelected((current) =>
@@ -313,30 +297,52 @@ export function PublicEventPage() {
       <main className="public-loading">
         <Heart />
         <h1>לא הצלחנו לפתוח את האירוע</h1>
-        <p>{error}</p>
+        <p>{message}</p>
       </main>
     );
-  const allDone =
-    uploads.length > 0 && uploads.every((upload) => upload.state === "done");
+
+  const uploadingCount = uploads.filter(
+    (upload) => upload.state === "uploading" || upload.state === "waiting",
+  ).length;
+  const completedCount = uploads.filter(
+    (upload) => upload.state === "done",
+  ).length;
   return (
     <main
-      className="public-event"
+      className={`public-event public-event-v2 theme-${event.theme.backgroundStyle || "glass"} ${backgroundUrl ? "has-event-background" : ""}`}
       style={
         { "--event-color": event.theme.primaryColor } as React.CSSProperties
       }
     >
-      <header className="public-hero">
+      <div
+        className="public-event-backdrop"
+        style={
+          backgroundUrl
+            ? { backgroundImage: `url(${backgroundUrl})` }
+            : undefined
+        }
+      />
+      <div className="public-event-overlay" />
+      <header className="public-topbar">
+        <span className="public-logo-v2">
+          <i>
+            <Heart fill="currentColor" />
+          </i>
+          <b>
+            Event Memories <em>barcodim</em>
+          </b>
+        </span>
         <button
-          className="share-button"
+          className="share-button-v2"
           onClick={() => void share()}
-          aria-label="שיתוף"
+          aria-label="שיתוף הקישור"
         >
           <Share2 />
         </button>
-        <span className="public-logo">
-          <Heart fill="currentColor" /> Event Memories
-        </span>
-        <div>
+      </header>
+
+      <section className="guest-stage">
+        <div className="event-welcome-glass">
           <small>ברוכים הבאים לאירוע של</small>
           <h1>{event.coupleNames || event.title}</h1>
           {event.eventDate && (
@@ -346,210 +352,153 @@ export function PublicEventPage() {
               )}
             </p>
           )}
-          <span className="flourish">♡</span>
         </div>
-      </header>
-      <section className="public-content">
-        <div className="welcome-copy">
-          <h2>הרגעים שלכם, הזיכרונות של כולנו</h2>
-          <p>צלמו, שתפו ועזרו לנו לשמור את הסיפור המלא של הערב.</p>
-        </div>
+
         {event.status !== "active" || !event.uploadEnabled ? (
-          <div className="public-notice">
+          <div className="public-notice glass-panel">
             <Heart />
             <h2>העלאת התמונות הסתיימה</h2>
             <p>תודה לכל מי ששיתף איתנו רגעים.</p>
           </div>
         ) : (
-          <>
-            <div className="upload-choices">
-              <button
-                className="camera-choice"
-                onClick={() => cameraInput.current?.click()}
-              >
+          <div className="guest-actions" aria-label="בחירת מקור התמונה">
+            <button
+              className="guest-action camera-action"
+              onClick={() => cameraInput.current?.click()}
+            >
+              <span>
                 <Camera />
-                <span>
-                  <strong>צלמו תמונה</strong>
-                  <small>פתחו את המצלמה</small>
-                </span>
-              </button>
-              <button onClick={() => galleryInput.current?.click()}>
+              </span>
+              <strong>פתיחת מצלמה</strong>
+              <small>צלמו והעלו מיד</small>
+            </button>
+            <button
+              className="guest-action gallery-action"
+              onClick={() => galleryInput.current?.click()}
+            >
+              <span>
                 <Images />
-                <span>
-                  <strong>בחרו מהגלריה</strong>
-                  <small>עד {event.maxFilesPerUpload} תמונות</small>
-                </span>
+              </span>
+              <strong>בחירה מהגלריה</strong>
+              <small>אפשר לבחור כמה תמונות</small>
+            </button>
+          </div>
+        )}
+        <input
+          className="sr-only"
+          ref={cameraInput}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={(e) => {
+            choose(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          className="sr-only"
+          ref={galleryInput}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          multiple={event.allowMultipleUpload}
+          onChange={(e) => {
+            choose(e.target.files);
+            e.target.value = "";
+          }}
+        />
+
+        {uploads.length > 0 && (
+          <section
+            className="instant-upload-panel glass-panel"
+            aria-live="polite"
+          >
+            <div className="instant-upload-head">
+              <span>
+                {uploadingCount > 0 ? (
+                  <LoaderCircle className="spin" />
+                ) : (
+                  <Check />
+                )}
+                <strong>
+                  {uploadingCount > 0
+                    ? "מעלים עכשיו…"
+                    : `${completedCount} תמונות עלו לגלריה`}
+                </strong>
+              </span>
+              <button
+                onClick={() => setUploads([])}
+                aria-label="סגירת מצב ההעלאה"
+              >
+                <X />
               </button>
             </div>
-            <input
-              className="sr-only"
-              ref={cameraInput}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={(e) => {
-                choose(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <input
-              className="sr-only"
-              ref={galleryInput}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-              multiple={event.allowMultipleUpload}
-              onChange={(e) => {
-                choose(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            {uploads.length > 0 && (
+            {uploads.slice(0, 4).map((item) => (
               <div
-                className="upload-region"
-                ref={uploadRegion}
-                aria-live="polite"
+                className={`instant-upload-item ${item.state}`}
+                key={item.id}
               >
-                <div className="upload-region-title">
-                  <h3>
-                    {allDone
-                      ? "התמונות הגיעו! 🎉"
-                      : `${uploads.length} תמונות מוכנות`}
-                  </h3>
-                  <button
-                    className="icon-button"
-                    onClick={() => setUploads([])}
-                    aria-label="סגירה"
-                  >
-                    <X />
-                  </button>
+                <span>{item.file.name}</span>
+                <div>
+                  <i style={{ width: `${item.progress}%` }} />
                 </div>
-                {uploads.map((item) => (
-                  <div className={`upload-item ${item.state}`} key={item.id}>
-                    <span>
-                      {item.state === "done" ? (
-                        <Check />
-                      ) : item.state === "uploading" ? (
-                        <LoaderCircle className="spin" />
-                      ) : (
-                        <ImageIcon />
-                      )}
-                    </span>
-                    <div>
-                      <strong>{item.file.name}</strong>
-                      <small>
-                        {(item.file.size / 1024 / 1024).toFixed(1)} MB{" "}
-                        {item.error && `• ${item.error}`}
-                      </small>
-                      <div className="progress">
-                        <i style={{ width: `${item.progress}%` }} />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {uploads.some((upload) => upload.state === "uploading") && (
-                  <p className="upload-background-note">
-                    אפשר להמשיך לגלוש או לצאת מהעמוד. ההעלאה נשמרת ותתחדש
-                    אוטומטית אם החיבור ייקטע.
-                  </p>
-                )}
-                {!allDone && (
-                  <div className="guest-fields">
-                    {event.allowGuestNames && (
-                      <input
-                        value={guestName}
-                        onChange={(e) => setGuestName(e.target.value)}
-                        maxLength={60}
-                        placeholder="השם שלכם (לא חובה)"
-                      />
-                    )}
-                    {event.allowGuestCaptions && (
-                      <input
-                        value={caption}
-                        onChange={(e) => setCaption(e.target.value)}
-                        maxLength={240}
-                        placeholder="כמה מילים על הרגע (לא חובה)"
-                      />
-                    )}
-                    <button
-                      className="button primary full"
-                      onClick={() => void performUploads()}
-                      disabled={uploads.some(
-                        (upload) => upload.state === "uploading",
-                      )}
-                    >
-                      <Upload /> העלאת התמונות
-                    </button>
-                  </div>
-                )}
-                {allDone && (
-                  <button
-                    className="button secondary full"
-                    onClick={() => setUploads([])}
-                  >
-                    <Camera /> העלאת תמונות נוספות
+                {item.state === "error" && (
+                  <button onClick={() => void uploadItems([item])}>
+                    ניסיון נוסף
                   </button>
                 )}
               </div>
+            ))}
+            {uploadingCount > 0 && (
+              <p>אפשר לצאת מהעמוד—ההעלאה נשמרת ותמשיך ברקע כשנתמך.</p>
             )}
-          </>
+          </section>
         )}
-        <section className="live-gallery">
-          <div className="gallery-heading">
-            <div>
-              <span className="eyebrow">הגלריה החיה</span>
-              <h2>הרגעים שכבר שותפו</h2>
-            </div>
-            <span>{photos.length} תמונות</span>
-          </div>
-          {!event.galleryEnabled ? (
-            <div className="public-notice">
-              <EyeIcon />
-              <h3>הגלריה סגורה כרגע</h3>
-            </div>
-          ) : photos.length === 0 ? (
-            <div className="gallery-empty">
-              <Camera />
-              <h3>היו הראשונים לשתף רגע</h3>
-              <p>התמונה הראשונה תופיע כאן מיד אחרי ההעלאה.</p>
-            </div>
-          ) : (
-            <div className="masonry">
-              {photos.map((photo, index) => {
-                const variant = photo.hasThumbnail ? "thumbnail" : "preview";
-                return !imageFailed(photo.id, variant) ? (
-                  <button key={photo.id} onClick={() => setSelected(index)}>
-                    <img
-                      src={photoUrl(photo, variant)}
-                      loading="lazy"
-                      onError={() => markImageFailed(photo.id, variant)}
-                      alt={
-                        photo.caption ??
-                        `תמונה מהאירוע מאת ${photo.guestName ?? "אורח"}`
-                      }
-                    />
-                    {(photo.guestName || photo.caption) && (
-                      <span>{photo.caption || photo.guestName}</span>
-                    )}
-                  </button>
-                ) : (
-                  <div className="heic-placeholder" key={photo.id}>
-                    <ImageIcon />
-                    <span>התמונה המקורית נשמרה</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        {message && <div className="public-toast">{message}</div>}
       </section>
-      {event.uploadEnabled && event.status === "active" && (
-        <button
-          className="floating-upload"
-          onClick={() => galleryInput.current?.click()}
-        >
-          <Upload /> העלאת תמונה
-        </button>
-      )}
+
+      <section className="live-gallery live-gallery-v2">
+        <div className="gallery-heading">
+          <div>
+            <span className="eyebrow">האלבום החי</span>
+            <h2>תמונות שכבר עלו</h2>
+          </div>
+          <span>{photos.length} תמונות</span>
+        </div>
+        {!event.galleryEnabled ? (
+          <div className="public-notice glass-panel">
+            <Eye />
+            <h3>הגלריה סגורה כרגע</h3>
+          </div>
+        ) : photos.length === 0 ? (
+          <div className="gallery-empty glass-panel">
+            <Camera />
+            <h3>התמונה הראשונה מחכה לכם</h3>
+            <p>כל תמונה מופיעה כאן מיד אחרי ההעלאה.</p>
+          </div>
+        ) : (
+          <div className="masonry masonry-v2">
+            {photos.map((photo, index) => {
+              const variant = photo.hasThumbnail ? "thumbnail" : "preview";
+              return !imageFailed(photo.id, variant) ? (
+                <button key={photo.id} onClick={() => setSelected(index)}>
+                  <img
+                    src={photoUrl(photo, variant)}
+                    loading="lazy"
+                    onError={() => markImageFailed(photo.id, variant)}
+                    alt="תמונה מהאירוע"
+                  />
+                </button>
+              ) : (
+                <div className="heic-placeholder" key={photo.id}>
+                  <ImageIcon />
+                  <span>התמונה המקורית נשמרה</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {selected !== null && photos[selected] && (
         <div
           className="lightbox"
@@ -587,20 +536,18 @@ export function PublicEventPage() {
             <img
               src={photoUrl(photos[selected], "preview")}
               data-photo-id={photos[selected].id}
-              onError={(event) =>
+              onError={(e) =>
                 markImageFailed(
-                  event.currentTarget.dataset.photoId ?? "",
+                  e.currentTarget.dataset.photoId ?? "",
                   "preview",
                 )
               }
-              alt={photos[selected].caption ?? "תמונה מהאירוע"}
+              alt="תמונה מהאירוע"
             />
           ) : (
             <div className="heic-placeholder lightbox-placeholder">
               <ImageIcon />
-              <span>
-                המקור נשמר ב־Google Drive, אך הדפדפן לא תומך בתצוגה שלו
-              </span>
+              <span>המקור נשמר ב־Google Drive</span>
             </div>
           )}
           <button
@@ -610,21 +557,12 @@ export function PublicEventPage() {
           >
             <ChevronLeft />
           </button>
-          {(photos[selected].caption || photos[selected].guestName) && (
-            <div>
-              <strong>{photos[selected].guestName}</strong>
-              <p>{photos[selected].caption}</p>
-            </div>
-          )}
         </div>
       )}
-      <footer className="public-footer">
-        <Heart fill="currentColor" /> נוצר באהבה עם Event Memories
+      <footer className="public-footer public-footer-v2">
+        <Heart fill="currentColor" /> Event Memories barcodim{" "}
+        <span>• זיכרונות מהאירוע</span>
       </footer>
     </main>
   );
-}
-
-function EyeIcon() {
-  return <Send />;
 }
