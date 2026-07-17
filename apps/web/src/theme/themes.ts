@@ -328,8 +328,8 @@ export const PALETTES: PaletteDef[] = [
   },
 ];
 
-export const DEFAULT_LAYOUT = "elegant-glass";
-export const DEFAULT_PALETTE = "ios-glass";
+export const DEFAULT_LAYOUT = "classic-wedding";
+export const DEFAULT_PALETTE = "gold-noir";
 
 const paletteById = new Map(PALETTES.map((palette) => [palette.id, palette]));
 const layoutIds = new Set(LAYOUTS.map((layout) => layout.id));
@@ -387,6 +387,8 @@ export function themeVars(theme: ResolvedTheme): React.CSSProperties {
     "--gx-bg-1": theme.bg1,
     "--gx-bg-2": theme.bg2,
     "--gx-on-primary": theme.onPrimary,
+    // Legacy token still referenced by a few chrome styles
+    "--event-color": theme.primary,
   } as React.CSSProperties;
 }
 

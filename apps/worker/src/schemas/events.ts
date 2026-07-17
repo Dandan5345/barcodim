@@ -34,7 +34,7 @@ export const createEventSchema = z.object({
     .max(FREE_LIMITS.maxFilesPerUpload)
     .default(FREE_LIMITS.maxFilesPerUpload),
   primaryColor: color.optional(),
-  backgroundStyle: backgroundStyle.default("glass"),
+  backgroundStyle: backgroundStyle.optional(),
   layout: themeId.optional(),
   palette: themeId.optional(),
   accentColor: color.optional(),
@@ -43,6 +43,9 @@ export const createEventSchema = z.object({
   confirmBeforeUpload: z.boolean().default(false),
   legalConsent: z.literal(true),
 });
+
+/** Hex color, or null to clear a previously saved custom color. */
+const colorOrClear = color.nullable();
 
 export const updateEventSchema = z
   .object({
@@ -62,13 +65,13 @@ export const updateEventSchema = z
       .int()
       .min(1)
       .max(FREE_LIMITS.maxFilesPerUpload),
-    primaryColor: color,
+    primaryColor: colorOrClear,
     backgroundStyle,
     layout: themeId,
     palette: themeId,
-    accentColor: color,
-    textColor: color,
-    surfaceColor: color,
+    accentColor: colorOrClear,
+    textColor: colorOrClear,
+    surfaceColor: colorOrClear,
     confirmBeforeUpload: z.boolean(),
   })
   .partial()

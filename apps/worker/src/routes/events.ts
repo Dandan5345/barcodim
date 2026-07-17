@@ -121,8 +121,15 @@ eventRoutes.post("/", async (c) => {
       approvedPhotoCount: 0,
       confirmBeforeUpload: parsed.data.confirmBeforeUpload,
       theme: {
-        backgroundStyle: parsed.data.backgroundStyle,
         fontFamily: "system",
+        // Prefer the new layout/palette system; only keep legacy
+        // backgroundStyle when the client didn't pick a palette (avoids
+        // the old "glass" → blue ios-glass fallback overriding a choice).
+        ...(parsed.data.layout || parsed.data.palette
+          ? {}
+          : {
+              backgroundStyle: parsed.data.backgroundStyle ?? "glass",
+            }),
         ...(parsed.data.primaryColor
           ? { primaryColor: parsed.data.primaryColor }
           : {}),
@@ -284,9 +291,14 @@ eventRoutes.patch("/:eventId", async (c) => {
     const theme: Record<string, string> = { ...event.theme };
     for (const key of themeKeys) {
       const value = parsed.data[key];
-      if (value !== undefined) theme[key] = value;
+      // null clears a stale custom color so a new palette can take effect
+      if (value === null) delete theme[key];
+      else if (value !== undefined) theme[key] = value;
       delete data[key];
     }
+    // Once a modern palette is chosen, drop the legacy "glass" style so it
+    // can't fall back to the blue ios-glass mapping on older clients.
+    if (parsed.data.palette) delete theme.backgroundStyle;
     data.theme = theme;
   }
   await c

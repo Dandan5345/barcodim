@@ -1,5 +1,5 @@
 import { Check, Palette, RotateCcw, Sliders } from "lucide-react";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import {
   LAYOUTS,
   PALETTES,
@@ -33,6 +33,7 @@ const COLOR_FIELDS = [
 export function ThemeStudio({ value, onChange }: ThemeStudioProps) {
   const [advanced, setAdvanced] = useState(false);
   const palette = paletteDef(value.palette);
+  const resolved = resolveTheme(value);
 
   const effective = (field: (typeof COLOR_FIELDS)[number]) => {
     const override = value[field.key];
@@ -43,7 +44,15 @@ export function ThemeStudio({ value, onChange }: ThemeStudioProps) {
   };
 
   return (
-    <div className="theme-studio">
+    <div
+      className="theme-studio"
+      style={
+        {
+          "--event-color": resolved.primary,
+          "--ts-accent": resolved.primary,
+        } as CSSProperties
+      }
+    >
       <div className="ts-block">
         <div className="ts-block-title">
           <Palette />

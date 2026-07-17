@@ -727,7 +727,7 @@
 .ts-block-title svg {
   width: 22px;
   height: 22px;
-  color: var(--event-color, #55bff3);
+  color: var(--ts-accent, var(--event-color, currentColor));
   flex: 0 0 auto;
 }
 .ts-block-title h3 {
@@ -764,8 +764,8 @@
   transform: translateY(-2px);
 }
 .ts-layout.active {
-  border-color: var(--event-color, #55bff3);
-  box-shadow: 0 0 0 3px rgba(85, 191, 243, 0.18);
+  border-color: var(--ts-accent, var(--event-color, currentColor));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ts-accent, var(--event-color, #888)) 22%, transparent);
 }
 .ts-layout strong {
   font-size: 0.9rem;
@@ -785,7 +785,7 @@
   height: 22px;
   border-radius: 50%;
   color: #fff;
-  background: var(--event-color, #55bff3);
+  background: var(--ts-accent, var(--event-color, #333));
 }
 .ts-check svg {
   width: 14px;
@@ -884,7 +884,7 @@
 }
 .ts-swatch.active .ts-swatch-dot {
   border-color: #fff;
-  outline: 2px solid var(--event-color, #55bff3);
+  outline: 2px solid var(--ts-accent, var(--event-color, #333));
 }
 .ts-swatch.glass .ts-swatch-dot {
   background-image: linear-gradient(

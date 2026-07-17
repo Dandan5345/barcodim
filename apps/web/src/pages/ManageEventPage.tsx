@@ -140,16 +140,16 @@ export function ManageEventPage() {
     setBusy("theme");
     setError(null);
     try {
-      const payload: Record<string, string> = {
+      // Always send color fields: hex to set, null to clear stale overrides
+      // left over from a previous palette (those used to keep forcing blue).
+      const payload = {
         layout: themeDraft.layout,
         palette: themeDraft.palette,
+        primaryColor: themeDraft.primaryColor ?? null,
+        accentColor: themeDraft.accentColor ?? null,
+        textColor: themeDraft.textColor ?? null,
+        surfaceColor: themeDraft.surfaceColor ?? null,
       };
-      if (themeDraft.primaryColor)
-        payload.primaryColor = themeDraft.primaryColor;
-      if (themeDraft.accentColor) payload.accentColor = themeDraft.accentColor;
-      if (themeDraft.textColor) payload.textColor = themeDraft.textColor;
-      if (themeDraft.surfaceColor)
-        payload.surfaceColor = themeDraft.surfaceColor;
       const { event: updated } = await api.updateEvent(user, event.id, payload);
       setEvent(updated);
       setThemeDraft(themeToStudio(updated.theme));
@@ -268,7 +268,7 @@ export function ManageEventPage() {
         className={`manage-hero ${backgroundUrl ? "has-background" : ""}`}
         style={
           {
-            "--event-color": resolveTheme(event.theme).primary,
+            "--event-color": resolveTheme(themeDraft ?? event.theme).primary,
             ...(backgroundUrl
               ? {
                   backgroundImage: `linear-gradient(90deg, rgba(8,20,42,.88), rgba(8,20,42,.35)), url(${backgroundUrl})`,

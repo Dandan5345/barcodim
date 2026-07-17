@@ -44,8 +44,8 @@ export interface EventRecord {
 
 export interface EventTheme {
   primaryColor?: string;
-  backgroundStyle: string;
-  fontFamily: string;
+  backgroundStyle?: string;
+  fontFamily?: string;
   layout?: string;
   palette?: string;
   accentColor?: string;

@@ -33,8 +33,8 @@ export interface EventView {
 
 export interface EventTheme {
   primaryColor?: string | undefined;
-  backgroundStyle: string;
-  fontFamily: string;
+  backgroundStyle?: string | undefined;
+  fontFamily?: string | undefined;
   layout?: string | undefined;
   palette?: string | undefined;
   accentColor?: string | undefined;
