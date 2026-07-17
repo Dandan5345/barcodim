@@ -38,7 +38,19 @@ export interface EventRecord {
   status: EventStatus;
   photoCount: number;
   approvedPhotoCount: number;
-  theme: { primaryColor: string; backgroundStyle: string; fontFamily: string };
+  confirmBeforeUpload?: boolean;
+  theme: EventTheme;
+}
+
+export interface EventTheme {
+  primaryColor?: string;
+  backgroundStyle: string;
+  fontFamily: string;
+  layout?: string;
+  palette?: string;
+  accentColor?: string;
+  textColor?: string;
+  surfaceColor?: string;
 }
 
 export interface PhotoRecord {
@@ -59,6 +71,7 @@ export interface PhotoRecord {
   status: PhotoStatus;
   visible: boolean;
   uploadFingerprint: string | null;
+  uploaderDeviceHash?: string | null;
 }
 
 export interface GoogleConnection {

@@ -25,9 +25,21 @@ export interface EventView {
   photoCount: number;
   approvedPhotoCount?: number;
   hasBackgroundImage?: boolean;
-  theme: { primaryColor: string; backgroundStyle: string; fontFamily: string };
+  confirmBeforeUpload?: boolean;
+  theme: EventTheme;
   publicUrl?: string;
   driveFolderUrl?: string;
+}
+
+export interface EventTheme {
+  primaryColor?: string | undefined;
+  backgroundStyle: string;
+  fontFamily: string;
+  layout?: string | undefined;
+  palette?: string | undefined;
+  accentColor?: string | undefined;
+  textColor?: string | undefined;
+  surfaceColor?: string | undefined;
 }
 
 export interface PhotoView {
@@ -42,6 +54,7 @@ export interface PhotoView {
   status?: "pending" | "approved" | "rejected";
   visible?: boolean;
   hasThumbnail?: boolean;
+  mine?: boolean;
 }
 
 export interface ApiError {

@@ -104,6 +104,7 @@ export function ownerEventDto(event: EventRecord, link: string) {
     status: event.status,
     photoCount: event.photoCount,
     approvedPhotoCount: event.approvedPhotoCount,
+    confirmBeforeUpload: Boolean(event.confirmBeforeUpload),
     theme: event.theme,
     publicUrl: link,
   };
@@ -126,6 +127,7 @@ export function publicEventDto(event: EventRecord) {
     maxFilesPerUpload: event.maxFilesPerUpload,
     photoCount: event.approvedPhotoCount,
     hasBackgroundImage: Boolean(event.coverImageDriveFileId),
+    confirmBeforeUpload: Boolean(event.confirmBeforeUpload),
     theme: event.theme,
     status: event.status,
   };

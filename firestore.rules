@@ -24,7 +24,7 @@ service cloud.firestore {
           'title', 'coupleNames', 'eventDate', 'updatedAt', 'uploadEnabled', 'galleryEnabled',
           'moderationEnabled', 'allowMultipleUpload', 'allowGuestCaptions', 'allowGuestNames',
           'allowDownloads', 'maxFileSizeMb', 'maxFilesPerUpload', 'status', 'theme',
-          'coverImageDriveFileId'
+          'coverImageDriveFileId', 'confirmBeforeUpload'
         ]);
     }
 

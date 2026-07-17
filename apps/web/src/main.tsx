@@ -4,6 +4,7 @@ import { App } from "./App";
 import { AuthProvider } from "./hooks/useAuth";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./styles/global.css";
+import "./styles/guest-experience.css";
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {

@@ -135,8 +135,20 @@ export const api = {
     request<{ event: EventView }>(
       `/api/public/events/${encodeURIComponent(slug)}?token=${encodeURIComponent(token)}`,
     ),
-  publicPhotos: (slug: string, token: string) =>
+  publicPhotos: (slug: string, token: string, device?: string) =>
     request<{ photos: PhotoView[] }>(
-      `/api/public/events/${encodeURIComponent(slug)}/photos?token=${encodeURIComponent(token)}`,
+      `/api/public/events/${encodeURIComponent(slug)}/photos?token=${encodeURIComponent(token)}${
+        device ? `&device=${encodeURIComponent(device)}` : ""
+      }`,
+    ),
+  publicDeletePhoto: (
+    slug: string,
+    token: string,
+    photoId: string,
+    device: string,
+  ) =>
+    request(
+      `/api/public/events/${encodeURIComponent(slug)}/photos/${encodeURIComponent(photoId)}?token=${encodeURIComponent(token)}&device=${encodeURIComponent(device)}`,
+      { method: "DELETE" },
     ),
 };

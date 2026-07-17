@@ -75,6 +75,7 @@ async function uploadOne(upload) {
   if (processing.thumbnail) form.set("thumbnail", processing.thumbnail);
   if (processing.guestName) form.set("guestName", processing.guestName);
   if (processing.caption) form.set("caption", processing.caption);
+  if (processing.deviceId) form.set("deviceId", processing.deviceId);
   form.set("fingerprint", processing.fingerprint);
   form.set("uploadId", processing.id);
 

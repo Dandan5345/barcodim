@@ -119,10 +119,22 @@ eventRoutes.post("/", async (c) => {
       status: "active",
       photoCount: 0,
       approvedPhotoCount: 0,
+      confirmBeforeUpload: parsed.data.confirmBeforeUpload,
       theme: {
-        primaryColor: parsed.data.primaryColor,
         backgroundStyle: parsed.data.backgroundStyle,
         fontFamily: "system",
+        ...(parsed.data.primaryColor
+          ? { primaryColor: parsed.data.primaryColor }
+          : {}),
+        ...(parsed.data.layout ? { layout: parsed.data.layout } : {}),
+        ...(parsed.data.palette ? { palette: parsed.data.palette } : {}),
+        ...(parsed.data.accentColor
+          ? { accentColor: parsed.data.accentColor }
+          : {}),
+        ...(parsed.data.textColor ? { textColor: parsed.data.textColor } : {}),
+        ...(parsed.data.surfaceColor
+          ? { surfaceColor: parsed.data.surfaceColor }
+          : {}),
       },
     };
     const encryptedToken = await encryptSecret(
@@ -259,18 +271,23 @@ eventRoutes.patch("/:eventId", async (c) => {
     ...parsed.data,
     updatedAt: new Date().toISOString(),
   };
-  if (parsed.data.primaryColor || parsed.data.backgroundStyle) {
-    data.theme = {
-      ...event.theme,
-      ...(parsed.data.primaryColor
-        ? { primaryColor: parsed.data.primaryColor }
-        : {}),
-      ...(parsed.data.backgroundStyle
-        ? { backgroundStyle: parsed.data.backgroundStyle }
-        : {}),
-    };
-    delete data.primaryColor;
-    delete data.backgroundStyle;
+  const themeKeys = [
+    "primaryColor",
+    "backgroundStyle",
+    "layout",
+    "palette",
+    "accentColor",
+    "textColor",
+    "surfaceColor",
+  ] as const;
+  if (themeKeys.some((key) => parsed.data[key] !== undefined)) {
+    const theme: Record<string, string> = { ...event.theme };
+    for (const key of themeKeys) {
+      const value = parsed.data[key];
+      if (value !== undefined) theme[key] = value;
+      delete data[key];
+    }
+    data.theme = theme;
   }
   await c
     .get("firestore")

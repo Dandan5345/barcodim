@@ -1,20 +1,21 @@
 import {
   ArrowLeft,
   Calendar,
-  Camera,
   Check,
   Cloud,
   Eye,
   Heart,
   ImagePlus,
-  Images,
-  Palette,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { GuestExperience } from "../components/GuestExperience";
+import { ThemeStudio, type ThemeStudioValue } from "../components/ThemeStudio";
 import { useAuth } from "../hooks/useAuth";
 import { api, ApiClientError } from "../services/api";
+import { DEFAULT_LAYOUT, DEFAULT_PALETTE } from "../theme/themes";
 import { createThumbnail } from "../utils/images";
 
 interface FormState {
@@ -26,8 +27,8 @@ interface FormState {
   allowDownloads: boolean;
   maxFileSizeMb: number;
   maxFilesPerUpload: number;
-  primaryColor: string;
-  backgroundStyle: "glass" | "soft" | "classic";
+  theme: ThemeStudioValue;
+  confirmBeforeUpload: boolean;
   legalConsent: boolean;
 }
 
@@ -40,8 +41,8 @@ const initial: FormState = {
   allowDownloads: false,
   maxFileSizeMb: 25,
   maxFilesPerUpload: 10,
-  primaryColor: "#55bff3",
-  backgroundStyle: "glass",
+  theme: { layout: DEFAULT_LAYOUT, palette: DEFAULT_PALETTE },
+  confirmBeforeUpload: false,
   legalConsent: false,
 };
 
@@ -78,6 +79,11 @@ export function NewEventPage() {
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
+  const updateTheme = (patch: Partial<ThemeStudioValue>) =>
+    setForm((current) => ({
+      ...current,
+      theme: { ...current.theme, ...patch },
+    }));
 
   const connectDrive = async () => {
     if (!user) return;
@@ -101,10 +107,24 @@ export function NewEventPage() {
     setSaving(true);
     setError(null);
     try {
+      const { theme } = form;
       const result = await api.createEvent(user, {
-        ...form,
-        eventDate: form.eventDate || null,
+        title: form.title,
         coupleNames: form.coupleNames || undefined,
+        eventType: form.eventType,
+        eventDate: form.eventDate || null,
+        allowMultipleUpload: form.allowMultipleUpload,
+        allowDownloads: form.allowDownloads,
+        maxFileSizeMb: form.maxFileSizeMb,
+        maxFilesPerUpload: form.maxFilesPerUpload,
+        confirmBeforeUpload: form.confirmBeforeUpload,
+        legalConsent: form.legalConsent,
+        layout: theme.layout,
+        palette: theme.palette,
+        ...(theme.primaryColor ? { primaryColor: theme.primaryColor } : {}),
+        ...(theme.accentColor ? { accentColor: theme.accentColor } : {}),
+        ...(theme.textColor ? { textColor: theme.textColor } : {}),
+        ...(theme.surfaceColor ? { surfaceColor: theme.surfaceColor } : {}),
         moderationEnabled: false,
         allowGuestNames: false,
         allowGuestCaptions: false,
@@ -144,7 +164,7 @@ export function NewEventPage() {
             <Sparkles /> הגלריה שלכם
           </span>
           <h1>יוצרים מקום יפה לכל הרגעים</h1>
-          <p>מגדירים אירוע, מוסיפים תמונת רקע ומקבלים QR מוכן לשיתוף.</p>
+          <p>מגדירים אירוע, בוחרים עיצוב ומקבלים QR מוכן לשיתוף.</p>
         </div>
       </div>
 
@@ -264,45 +284,50 @@ export function NewEventPage() {
               />
               {previewUrl && <i>החלפת תמונה</i>}
             </label>
-            <div className="theme-controls">
-              <label>
-                <Palette /> צבע מוביל
-                <div className="color-row">
-                  <input
-                    type="color"
-                    value={form.primaryColor}
-                    onChange={(e) => update("primaryColor", e.target.value)}
-                  />
-                  <span>{form.primaryColor}</span>
-                </div>
-              </label>
-              <fieldset>
-                <legend>סגנון</legend>
-                <div className="style-options">
-                  {(
-                    [
-                      ["glass", "זכוכית iOS"],
-                      ["soft", "רך"],
-                      ["classic", "קלאסי"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <label
-                      key={value}
-                      className={form.backgroundStyle === value ? "active" : ""}
-                    >
-                      <input
-                        type="radio"
-                        name="backgroundStyle"
-                        value={value}
-                        checked={form.backgroundStyle === value}
-                        onChange={() => update("backgroundStyle", value)}
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+          </section>
+
+          <section className="form-card glass-form-card">
+            <ThemeStudio value={form.theme} onChange={updateTheme} />
+          </section>
+
+          <section className="form-card glass-form-card">
+            <div className="form-card-title">
+              <ShieldCheck />
+              <div>
+                <h2>הגדרות העלאה</h2>
+                <p>שליטה על חוויית ההעלאה של האורחים</p>
+              </div>
             </div>
+            <label className="setting-toggle">
+              <span>
+                <strong>לשאול לפני העלאת תמונה</strong>
+                <small>
+                  האורח יראה תצוגה מקדימה של התמונות שבחר ויאשר לפני השליחה
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={form.confirmBeforeUpload}
+                onChange={(e) =>
+                  update("confirmBeforeUpload", e.target.checked)
+                }
+              />
+              <i />
+            </label>
+            <label className="setting-toggle">
+              <span>
+                <strong>אפשר בחירת כמה תמונות בבת אחת</strong>
+                <small>האורח יוכל להעלות מספר תמונות מהגלריה בבחירה אחת</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={form.allowMultipleUpload}
+                onChange={(e) =>
+                  update("allowMultipleUpload", e.target.checked)
+                }
+              />
+              <i />
+            </label>
           </section>
 
           <div className="auto-publish-note">
@@ -346,40 +371,20 @@ export function NewEventPage() {
           <div className="preview-label">
             <Eye /> תצוגה מקדימה לאורחים
           </div>
-          <div
-            className={`event-preview event-preview-v2 theme-${form.backgroundStyle}`}
-            style={
-              {
-                "--event-color": form.primaryColor,
-                ...(previewUrl
-                  ? { backgroundImage: `url(${previewUrl})` }
-                  : {}),
-              } as React.CSSProperties
-            }
-          >
-            <div className="preview-glow" />
-            <div className="preview-glass">
-              <small>ברוכים הבאים לאירוע של</small>
-              <h2>{form.coupleNames || form.title || "האירוע שלכם"}</h2>
-              <span>
-                {form.eventDate
-                  ? new Intl.DateTimeFormat("he-IL", {
-                      dateStyle: "long",
-                    }).format(new Date(form.eventDate))
-                  : "התאריך שלכם"}
-              </span>
-              <div className="preview-actions-v2">
-                <button type="button">
-                  <Camera /> מצלמה
-                </button>
-                <button type="button">
-                  <Images /> גלריה
-                </button>
-              </div>
-            </div>
+          <div className="gx-preview-shell">
+            <GuestExperience
+              mode="preview"
+              theme={form.theme}
+              title={form.title}
+              coupleNames={form.coupleNames}
+              eventDate={form.eventDate || null}
+              backgroundUrl={previewUrl || undefined}
+              uploadsOpen
+              galleryEnabled
+            />
           </div>
           <p>
-            <Check /> כך ייראה המסך מיד אחרי סריקת ה־QR
+            <Check /> כך ייראה המסך בדיוק אחרי סריקת ה־QR
           </p>
         </aside>
       </form>

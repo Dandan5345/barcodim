@@ -13,6 +13,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { useAuth } from "../hooks/useAuth";
 import { api, ApiClientError } from "../services/api";
+import { resolveTheme } from "../theme/themes";
 import type { EventView } from "../types";
 
 const statusText = {
@@ -161,7 +162,7 @@ export function DashboardPage() {
                 <div
                   className="event-card-top"
                   style={{
-                    background: `linear-gradient(135deg, ${event.theme.primaryColor}25, #f3e5d8)`,
+                    background: `linear-gradient(135deg, ${resolveTheme(event.theme).primary}25, #f3e5d8)`,
                   }}
                 >
                   <span className={`status-pill ${event.status}`}>

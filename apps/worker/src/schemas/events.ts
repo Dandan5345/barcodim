@@ -3,6 +3,7 @@ import { FREE_LIMITS } from "../types/models";
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const backgroundStyle = z.enum(["glass", "soft", "classic"]);
+const themeId = z.string().regex(/^[a-z0-9-]{1,40}$/);
 
 export const createEventSchema = z.object({
   title: z.string().trim().min(2).max(100),
@@ -32,8 +33,14 @@ export const createEventSchema = z.object({
     .min(1)
     .max(FREE_LIMITS.maxFilesPerUpload)
     .default(FREE_LIMITS.maxFilesPerUpload),
-  primaryColor: color.default("#9b6b63"),
+  primaryColor: color.optional(),
   backgroundStyle: backgroundStyle.default("glass"),
+  layout: themeId.optional(),
+  palette: themeId.optional(),
+  accentColor: color.optional(),
+  textColor: color.optional(),
+  surfaceColor: color.optional(),
+  confirmBeforeUpload: z.boolean().default(false),
   legalConsent: z.literal(true),
 });
 
@@ -57,6 +64,12 @@ export const updateEventSchema = z
       .max(FREE_LIMITS.maxFilesPerUpload),
     primaryColor: color,
     backgroundStyle,
+    layout: themeId,
+    palette: themeId,
+    accentColor: color,
+    textColor: color,
+    surfaceColor: color,
+    confirmBeforeUpload: z.boolean(),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, "No fields supplied");

@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Image,
   ImagePlus,
+  Palette,
   Pause,
   Play,
   QrCode,
@@ -18,11 +19,26 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { config } from "../config";
+import { GuestExperience } from "../components/GuestExperience";
+import { ThemeStudio, type ThemeStudioValue } from "../components/ThemeStudio";
 import { useAuth } from "../hooks/useAuth";
 import { api, ApiClientError } from "../services/api";
-import type { EventView, PhotoView } from "../types";
+import type { EventTheme, EventView, PhotoView } from "../types";
 import { createThumbnail } from "../utils/images";
+import { DEFAULT_LAYOUT, DEFAULT_PALETTE, resolveTheme } from "../theme/themes";
 import { downloadQrPng, downloadQrSvg, qrDataUrl } from "../utils/qr";
+
+function themeToStudio(theme: EventTheme): ThemeStudioValue {
+  const resolved = resolveTheme(theme);
+  return {
+    layout: theme.layout ?? resolved.layout ?? DEFAULT_LAYOUT,
+    palette: theme.palette ?? resolved.palette ?? DEFAULT_PALETTE,
+    primaryColor: theme.primaryColor,
+    accentColor: theme.accentColor,
+    textColor: theme.textColor,
+    surfaceColor: theme.surfaceColor,
+  };
+}
 
 function publicParts(
   publicUrl: string | undefined,
@@ -46,6 +62,8 @@ export function ManageEventPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [themeDraft, setThemeDraft] = useState<ThemeStudioValue | null>(null);
+  const [themeDirty, setThemeDirty] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -56,6 +74,7 @@ export function ManageEventPage() {
         api.photos(user, eventId),
       ]);
       setEvent(eventResult.event);
+      setThemeDraft((prev) => prev ?? themeToStudio(eventResult.event.theme));
       setPhotos(photoResult.photos);
       if (eventResult.event.publicUrl)
         setQr(await qrDataUrl(eventResult.event.publicUrl));
@@ -100,7 +119,7 @@ export function ManageEventPage() {
     }
   };
   const toggleSetting = async (
-    key: "uploadEnabled" | "galleryEnabled",
+    key: "uploadEnabled" | "galleryEnabled" | "confirmBeforeUpload",
     value: boolean,
   ) => {
     if (!user || !event) return;
@@ -110,6 +129,35 @@ export function ManageEventPage() {
     } catch (reason) {
       setEvent(event);
       setError(reason instanceof Error ? reason.message : "העדכון נכשל");
+    }
+  };
+  const updateThemeDraft = (patch: Partial<ThemeStudioValue>) => {
+    setThemeDraft((current) => (current ? { ...current, ...patch } : current));
+    setThemeDirty(true);
+  };
+  const saveTheme = async () => {
+    if (!user || !event || !themeDraft) return;
+    setBusy("theme");
+    setError(null);
+    try {
+      const payload: Record<string, string> = {
+        layout: themeDraft.layout,
+        palette: themeDraft.palette,
+      };
+      if (themeDraft.primaryColor)
+        payload.primaryColor = themeDraft.primaryColor;
+      if (themeDraft.accentColor) payload.accentColor = themeDraft.accentColor;
+      if (themeDraft.textColor) payload.textColor = themeDraft.textColor;
+      if (themeDraft.surfaceColor)
+        payload.surfaceColor = themeDraft.surfaceColor;
+      const { event: updated } = await api.updateEvent(user, event.id, payload);
+      setEvent(updated);
+      setThemeDraft(themeToStudio(updated.theme));
+      setThemeDirty(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "שמירת העיצוב נכשלה");
+    } finally {
+      setBusy(null);
     }
   };
   const photoAction = async (
@@ -220,7 +268,7 @@ export function ManageEventPage() {
         className={`manage-hero ${backgroundUrl ? "has-background" : ""}`}
         style={
           {
-            "--event-color": event.theme.primaryColor,
+            "--event-color": resolveTheme(event.theme).primary,
             ...(backgroundUrl
               ? {
                   backgroundImage: `linear-gradient(90deg, rgba(8,20,42,.88), rgba(8,20,42,.35)), url(${backgroundUrl})`,
@@ -354,6 +402,11 @@ export function ManageEventPage() {
             checked={event.galleryEnabled}
             onChange={(v) => void toggleSetting("galleryEnabled", v)}
           />
+          <QuickToggle
+            title="לשאול לפני העלאת תמונה"
+            checked={Boolean(event.confirmBeforeUpload)}
+            onChange={(v) => void toggleSetting("confirmBeforeUpload", v)}
+          />
           <div className="background-manager">
             <span>
               <ImagePlus /> תמונת רקע לאורחים
@@ -398,6 +451,52 @@ export function ManageEventPage() {
           )}
         </section>
       </div>
+      {themeDraft && (
+        <section className="panel theme-panel">
+          <div className="panel-title">
+            <Palette />
+            <div>
+              <h2>עיצוב וערכת נושא</h2>
+              <p>שנו את המראה של עמוד האורחים — התצוגה למטה מתעדכנת מיד.</p>
+            </div>
+          </div>
+          <div className="theme-panel-layout">
+            <div className="theme-panel-controls">
+              <ThemeStudio value={themeDraft} onChange={updateThemeDraft} />
+              <div className="theme-panel-actions">
+                <button
+                  className="button primary"
+                  onClick={() => void saveTheme()}
+                  disabled={!themeDirty || busy === "theme"}
+                >
+                  {busy === "theme"
+                    ? "שומרים…"
+                    : themeDirty
+                      ? "שמירת העיצוב"
+                      : "העיצוב שמור"}
+                </button>
+              </div>
+            </div>
+            <div className="theme-panel-preview">
+              <div className="preview-label">
+                <Eye /> תצוגה מקדימה לאורחים
+              </div>
+              <div className="gx-preview-shell">
+                <GuestExperience
+                  mode="preview"
+                  theme={themeDraft}
+                  title={event.title}
+                  coupleNames={event.coupleNames}
+                  eventDate={event.eventDate}
+                  backgroundUrl={backgroundUrl || undefined}
+                  uploadsOpen
+                  galleryEnabled
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
       <section className="panel photos-panel">
         <div className="panel-title">
           <Image />

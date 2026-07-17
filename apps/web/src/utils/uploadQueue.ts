@@ -8,6 +8,7 @@ export interface DurableUpload {
   guestName: string;
   caption: string;
   fingerprint: string;
+  deviceId?: string;
   state?: "queued" | "uploading" | "failed";
   error?: string;
 }

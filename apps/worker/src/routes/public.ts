@@ -7,6 +7,7 @@ import {
   deleteDriveFile,
 } from "../services/googleDrive";
 import { enforceRateLimit } from "../services/rateLimit";
+import { constantTimeEqual, sha256 } from "../utils/crypto";
 import { AppError, cleanText } from "../utils/http";
 import {
   driveStoredName,
@@ -20,6 +21,11 @@ export const publicRoutes = new Hono<AppEnvironment>();
 function formText(form: FormData, key: string): string {
   const value = form.get(key);
   return typeof value === "string" ? value : "";
+}
+
+/** Non-reversible per-event fingerprint of a guest device id. */
+function deviceHash(deviceId: string, eventId: string): Promise<string> {
+  return sha256(`${deviceId}|${eventId}`);
 }
 
 publicRoutes.get("/events/:slug", async (c) => {
@@ -45,6 +51,8 @@ publicRoutes.get("/events/:slug/photos", async (c) => {
   const event = await publicEvent(c, c.req.param("slug"), c.req.query("token"));
   if (!event.galleryEnabled)
     throw new AppError(403, "GALLERY_CLOSED", "הגלריה סגורה כרגע");
+  const device = c.req.query("device");
+  const myHash = device ? await deviceHash(device, event.id) : null;
   const photos = await c
     .get("firestore")
     .list<PhotoRecord>(`events/${event.id}/photos`, 200, "uploadedAt desc");
@@ -57,6 +65,11 @@ publicRoutes.get("/events/:slug/photos", async (c) => {
       guestName: photo.guestName,
       caption: photo.caption,
       hasThumbnail: Boolean(photo.thumbnailDriveFileId),
+      mine: Boolean(
+        myHash &&
+        photo.uploaderDeviceHash &&
+        photo.uploaderDeviceHash === myHash,
+      ),
     }));
   return c.json({ photos: safe, nextCursor: null });
 });
@@ -106,6 +119,10 @@ publicRoutes.post("/events/:slug/uploads", async (c) => {
     throw new AppError(422, "MISSING_IMAGE", "לא צורפה תמונה");
   const mime = await validateImage(original, event.maxFileSizeMb * 1024 * 1024);
   const fingerprint = cleanText(formText(form, "fingerprint"), 128) || null;
+  const deviceId = cleanText(formText(form, "deviceId"), 128);
+  const uploaderDeviceHash = deviceId
+    ? await deviceHash(deviceId, event.id)
+    : null;
   const requestedUploadId = formText(form, "uploadId");
   if (
     requestedUploadId &&
@@ -217,6 +234,7 @@ publicRoutes.post("/events/:slug/uploads", async (c) => {
       status: approved ? "approved" : "pending",
       visible: approved,
       uploadFingerprint: fingerprint,
+      uploaderDeviceHash,
     };
     await c
       .get("firestore")
@@ -242,6 +260,38 @@ publicRoutes.post("/events/:slug/uploads", async (c) => {
     }
     throw error;
   }
+});
+
+publicRoutes.delete("/events/:slug/photos/:photoId", async (c) => {
+  await enforceRateLimit(
+    c.env,
+    c.req.raw,
+    `guestdelete:${c.req.param("slug")}`,
+    20,
+    60,
+  );
+  const event = await publicEvent(c, c.req.param("slug"), c.req.query("token"));
+  const device = c.req.query("device");
+  if (!device)
+    throw new AppError(401, "DEVICE_REQUIRED", "לא ניתן לזהות את המכשיר");
+  const photo = await c
+    .get("firestore")
+    .get<PhotoRecord>(`events/${event.id}/photos/${c.req.param("photoId")}`);
+  if (!photo) throw new AppError(404, "PHOTO_NOT_FOUND", "התמונה לא נמצאה");
+  const myHash = await deviceHash(device, event.id);
+  if (
+    !photo.uploaderDeviceHash ||
+    !constantTimeEqual(photo.uploaderDeviceHash, myHash)
+  )
+    throw new AppError(403, "NOT_YOUR_PHOTO", "אפשר למחוק רק תמונות שהעליתם");
+  const { accessToken } = await driveAccess(c, event.ownerId);
+  await deleteDriveFile(accessToken, photo.driveFileId);
+  if (photo.thumbnailDriveFileId)
+    await deleteDriveFile(accessToken, photo.thumbnailDriveFileId);
+  await c
+    .get("firestore")
+    .deletePhoto(event.id, photo.id, photo.status === "approved");
+  return c.body(null, 204);
 });
 
 publicRoutes.get("/events/:slug/photos/:photoId/:variant", async (c) => {
